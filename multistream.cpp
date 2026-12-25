@@ -43,7 +43,7 @@ void obs_module_post_load()
 			multistream_dock->deleteLater();
 		}
 	} else if (multistream_dock) {
-		multistream_dock->LoadVerticalOutputs(true);
+		multistream_dock->LoadVerticalOutputs();
 		multistream_dock->LoadWebsocket();
 	}
 }
@@ -131,26 +131,6 @@ auto outputGroupStyle = QString("background-color: %1; padding: 0px;")
 				.arg(QPalette().color(QPalette::ColorRole::Mid).name(QColor::HexRgb)); // wrapper around above
 
 auto outputPlatformIconSize = 36;
-
-// For showing warning for no vertical integration
-void showVerticalWarning(QVBoxLayout *verticalLayout)
-{
-	auto verticalWarning = new QWidget;
-	verticalWarning->setContentsMargins(0, 0, 0, 0);
-
-	auto verticalWarningLayout = new QVBoxLayout;
-	verticalWarningLayout->setContentsMargins(0, 0, 0, 0);
-
-	auto label = new QLabel(QString::fromUtf8(obs_module_text("NoVerticalWarning")));
-	label->setStyleSheet(QString("padding: 0px;"));
-	label->setWordWrap(true);
-	label->setTextFormat(Qt::RichText);
-	label->setOpenExternalLinks(true);
-	verticalWarningLayout->addWidget(label);
-	verticalWarning->setLayout(verticalWarningLayout);
-
-	verticalLayout->addWidget(verticalWarning);
-}
 
 MultistreamDock::MultistreamDock(QWidget *parent) : QFrame(parent)
 {
@@ -304,7 +284,7 @@ MultistreamDock::MultistreamDock(QWidget *parent) : QFrame(parent)
 				SaveSettings();
 				LoadSettings();
 				configDialog->SaveVerticalSettings();
-				LoadVerticalOutputs(false);
+				LoadVerticalOutputs();
 			} else {
 				current_config = settings;
 			}
@@ -409,7 +389,7 @@ void MultistreamDock::frontend_event(enum obs_frontend_event event, void *privat
 	auto md = (MultistreamDock *)private_data;
 	if (event == OBS_FRONTEND_EVENT_FINISHED_LOADING) {
 		md->LoadSettingsFile();
-		md->LoadVerticalOutputs(false);
+		md->LoadVerticalOutputs();
 	} else if (event == OBS_FRONTEND_EVENT_PROFILE_CHANGED) {
 		md->LoadSettingsFile();
 	} else if (event == OBS_FRONTEND_EVENT_PROFILE_CHANGING || event == OBS_FRONTEND_EVENT_PROFILE_RENAMED) {
@@ -971,15 +951,14 @@ void MultistreamDock::OutputStateChanged(obs_output_t *output, bool started)
 	}
 }
 
-void MultistreamDock::LoadVerticalOutputs(bool firstLoad)
+void MultistreamDock::LoadVerticalOutputs()
 {
 	auto ph = obs_get_proc_handler();
 	struct calldata cd;
 	calldata_init(&cd);
-	if (!proc_handler_call(ph, "vertical_get_stream_settings", &cd)) {
-		if (firstLoad) {                                         // only display warning on first load
-			showVerticalWarning(verticalCanvasOutputLayout); // show warning
-		}
+	const bool hasVertical = proc_handler_call(ph, "vertical_get_stream_settings", &cd);
+	verticalCanvasLayout->parentWidget()->setVisible(hasVertical); // only shown when Vertical is installed
+	if (!hasVertical) {
 		calldata_free(&cd);
 		return;
 	}
