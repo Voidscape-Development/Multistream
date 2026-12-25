@@ -400,9 +400,24 @@ void OBSBasicSettings::SetAdvancedIcon(const QIcon &icon)
 	UNUSED_PARAMETER(icon);
 }
 
+void OBSBasicSettings::DestroyProperties(std::map<QWidget *, obs_properties_t *> &map, QWidget *key)
+{
+	auto it = map.find(key);
+	if (it == map.end())
+		return;
+	for (auto property = obs_properties_first(it->second); property; obs_property_next(&property))
+		encoder_property_widgets.erase(property);
+	obs_properties_destroy(it->second);
+	map.erase(it);
+}
+
 void OBSBasicSettings::AddServer(QFormLayout *outputsLayout, obs_data_t *settings, obs_data_array_t *outputs)
 {
 	auto serverGroup = new QGroupBox;
+	connect(serverGroup, &QObject::destroyed, &rowGuard, [this, serverGroup] {
+		DestroyProperties(video_encoder_properties, serverGroup);
+		DestroyProperties(audio_encoder_properties, serverGroup);
+	});
 	serverGroup->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
 	serverGroup->setProperty("altColor", QVariant(true));
 	serverGroup->setProperty("customTitle", QVariant(true));
@@ -620,9 +635,13 @@ void OBSBasicSettings::AddServer(QFormLayout *outputsLayout, obs_data_t *setting
 
 	videoEncoderGroupLayout->addRow(scale);
 
+	// encoder properties can be slow to query, so they are only built for outputs that show them
+	auto showsProperties = [settings] {
+		return obs_data_get_bool(settings, "expanded") && obs_data_get_bool(settings, "advanced");
+	};
 	connect(videoEncoder, &QComboBox::currentIndexChanged,
 		[this, serverGroup, advancedGroupLayout, videoPageLayout, videoEncoder, videoEncoderIndex, videoEncoderGroup,
-		 videoEncoderGroupLayout, settings, videoPage, main] {
+		 videoEncoderGroupLayout, settings, videoPage, main, showsProperties] {
 			auto encoder_string = videoEncoder->currentData().toString().toUtf8();
 			auto encoder = encoder_string.constData();
 			const bool encoder_changed = strcmp(obs_data_get_string(settings, "video_encoder"), encoder) != 0;
@@ -643,14 +662,12 @@ void OBSBasicSettings::AddServer(QFormLayout *outputsLayout, obs_data_t *setting
 					videoPageLayout->setRowVisible(videoEncoderIndex, false);
 				if (!videoEncoderGroup->isVisibleTo(videoPage))
 					videoEncoderGroup->setVisible(true);
-				auto t = video_encoder_properties.find(serverGroup);
-				if (t != video_encoder_properties.end()) {
-					obs_properties_destroy(t->second);
-					video_encoder_properties.erase(t);
-				}
+				DestroyProperties(video_encoder_properties, serverGroup);
 				for (int i = videoEncoderGroupLayout->rowCount() - 1; i >= 2; i--) {
 					videoEncoderGroupLayout->removeRow(i);
 				}
+				if (!showsProperties())
+					return;
 				auto ves = encoder_changed ? nullptr : obs_data_get_obj(settings, "video_encoder_settings");
 				if (!ves) {
 					auto defaults = obs_encoder_defaults(encoder);
@@ -742,7 +759,7 @@ void OBSBasicSettings::AddServer(QFormLayout *outputsLayout, obs_data_t *setting
 
 	connect(audioEncoder, &QComboBox::currentIndexChanged,
 		[this, serverGroup, advancedGroupLayout, audioPageLayout, audioEncoder, audioEncoderGroup, audioEncoderGroupLayout,
-		 audioTrack, settings, audioPage] {
+		 audioTrack, settings, audioPage, showsProperties] {
 			auto encoder_string = audioEncoder->currentData().toString().toUtf8();
 			auto encoder = encoder_string.constData();
 			const bool encoder_changed = !encoder_string.isEmpty() &&
@@ -750,14 +767,12 @@ void OBSBasicSettings::AddServer(QFormLayout *outputsLayout, obs_data_t *setting
 			if (encoder_changed)
 				obs_data_set_string(settings, "audio_encoder", encoder);
 
-			auto t = audio_encoder_properties.find(serverGroup);
-			if (t != audio_encoder_properties.end()) {
-				obs_properties_destroy(t->second);
-				audio_encoder_properties.erase(t);
-			}
+			DestroyProperties(audio_encoder_properties, serverGroup);
 			for (int i = audioEncoderGroupLayout->rowCount() - 1; i >= 0; i--) {
 				audioEncoderGroupLayout->removeRow(i);
 			}
+			if (!showsProperties())
+				return;
 			auto aes = encoder_changed ? nullptr : obs_data_get_obj(settings, "audio_encoder_settings");
 			if (!aes) {
 				auto defaults = obs_encoder_defaults(encoder);
@@ -784,24 +799,35 @@ void OBSBasicSettings::AddServer(QFormLayout *outputsLayout, obs_data_t *setting
 		audioEncoder->setCurrentIndex(-1);
 	audioEncoder->setCurrentIndex(audio_encoder_index);
 
+	auto loadProperties = [this, serverGroup, videoEncoder, audioEncoder, showsProperties] {
+		if (!showsProperties())
+			return;
+		if (!video_encoder_properties.count(serverGroup))
+			emit videoEncoder->currentIndexChanged(videoEncoder->currentIndex());
+		if (!audio_encoder_properties.count(serverGroup))
+			emit audioEncoder->currentIndexChanged(audioEncoder->currentIndex());
+	};
+
 	auto advancedButton = new QCheckBox(QString::fromUtf8(obs_module_text("EditEncoderSettings")));
 	advancedButton->setCheckable(true);
 	advancedButton->setChecked(advanced);
 #if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
-	connect(advancedButton, &QCheckBox::checkStateChanged, [advancedButton, advancedTabWidget, settings] {
+	connect(advancedButton, &QCheckBox::checkStateChanged, [advancedButton, advancedTabWidget, settings, loadProperties] {
 #else
-	connect(advancedButton, &QCheckBox::stateChanged, [advancedButton, advancedTabWidget, settings] {
+	connect(advancedButton, &QCheckBox::stateChanged, [advancedButton, advancedTabWidget, settings, loadProperties] {
 #endif
 		const bool is_advanced = advancedButton->isChecked();
 		advancedTabWidget->setVisible(is_advanced);
 		obs_data_set_bool(settings, "advanced", is_advanced);
+		loadProperties();
 	});
 
 	advancedGroupLayout->addWidget(advancedButton);
 
-	connect(streaming_title, &QToolButton::toggled, [advancedGroup, streaming_title, settings](bool checked) {
+	connect(streaming_title, &QToolButton::toggled, [advancedGroup, streaming_title, settings, loadProperties](bool checked) {
 		advancedGroup->setVisible(checked);
 		obs_data_set_bool(settings, "expanded", checked);
+		loadProperties();
 		streaming_title->setArrowType(checked ? Qt::ArrowType::DownArrow : Qt::ArrowType::RightArrow);
 	});
 

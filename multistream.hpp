@@ -34,7 +34,8 @@ private:
 	QTimer videoCheckTimer;
 	video_t *mainVideo = nullptr;
 
-	std::vector<std::tuple<std::string, obs_output_t *, QPointer<QPushButton>>> outputs;
+	typedef std::pair<std::string, std::string> EncoderKeys; // video, audio
+	std::vector<std::tuple<std::string, obs_output_t *, QPointer<QPushButton>, EncoderKeys>> outputs;
 	obs_data_array_t *vertical_outputs = nullptr;
 	bool exiting = false;
 

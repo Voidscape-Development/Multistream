@@ -5,6 +5,7 @@
 #include <obs-frontend-api.h>
 #include <obs.hpp>
 #include <QGroupBox>
+#include <QJsonDocument>
 #include <QLabel>
 #include <QMainWindow>
 #include <QMessageBox>
@@ -333,6 +334,9 @@ MultistreamDock::MultistreamDock(QWidget *parent) : QFrame(parent)
 				}
 			}
 		}
+		if (!isVisible()) { // the rest only refreshes what the dock shows
+			return;
+		}
 
 		auto service = obs_frontend_get_streaming_service();
 		auto url = QString::fromUtf8(service ? obs_service_get_connect_info(service, OBS_SERVICE_CONNECT_INFO_SERVER_URL)
@@ -571,15 +575,16 @@ void MultistreamDock::LoadOutput(obs_data_t *output_data, bool vertical)
 		if (std::get<std::string>(*it) != nameChars) {
 			continue;
 		}
-		if (obs_data_get_bool(output_data, "advanced")) {
-			auto output = std::get<obs_output_t *>(*it);
-			auto video_encoder = obs_output_get_video_encoder(output);
-			if (video_encoder &&
-			    strcmp(obs_encoder_get_id(video_encoder), obs_data_get_string(output_data, "video_encoder")) == 0) {
-				auto ves = obs_data_get_obj(output_data, "video_encoder_settings");
-				obs_encoder_update(video_encoder, ves);
-				obs_data_release(ves);
-			}
+		auto video_encoder = obs_output_get_video_encoder(std::get<obs_output_t *>(*it));
+		const bool shared = std::count_if(outputs.begin(), outputs.end(), [video_encoder](const auto &o) {
+					    return obs_output_get_video_encoder(std::get<obs_output_t *>(o)) == video_encoder;
+				    }) > 1;
+		if (obs_data_get_bool(output_data, "advanced") && video_encoder && !shared &&
+		    strcmp(obs_encoder_get_id(video_encoder), obs_data_get_string(output_data, "video_encoder")) == 0) {
+			OBSDataAutoRelease ves = obs_data_get_obj(output_data, "video_encoder_settings");
+			obs_encoder_update(video_encoder, ves);
+			// changed while running, no longer what its key says: not offered to other outputs
+			std::get<EncoderKeys>(*it).first.clear();
 		}
 		std::get<QPointer<QPushButton>>(*it) = streamButton;
 	}
@@ -734,6 +739,23 @@ void MultistreamDock::SaveSettings()
 	bfree(path);
 }
 
+// Identifies the encoder an output asks for, so that outputs set up alike can share one
+static std::string EncoderKey(obs_data_t *settings, bool video)
+{
+	OBSDataAutoRelease es = obs_data_get_obj(settings, video ? "video_encoder_settings" : "audio_encoder_settings");
+	QByteArray key = obs_data_get_string(settings, video ? "video_encoder" : "audio_encoder");
+	key += ' ' + QJsonDocument::fromJson(obs_data_get_json(es)).toJson(QJsonDocument::Compact); // keys sorted
+	if (!video) {
+		return (key + ' ' + QByteArray::number(obs_data_get_int(settings, "audio_track"))).toStdString();
+	}
+	const bool scale = obs_data_get_bool(settings, "scale");
+	key += ' ' + QByteArray::number(std::max<long long>(obs_data_get_int(settings, "frame_rate_divisor"), 1));
+	for (auto name : {"width", "height", "scale_type"}) {
+		key += ' ' + QByteArray::number(scale ? obs_data_get_int(settings, name) : 0);
+	}
+	return key.toStdString();
+}
+
 bool MultistreamDock::StartOutput(obs_data_t *settings, QPushButton *streamButton)
 {
 	if (!settings) {
@@ -782,7 +804,23 @@ bool MultistreamDock::StartOutput(obs_data_t *settings, QPushButton *streamButto
 	// encoders created here are owned by the output, which takes its own reference
 	OBSEncoderAutoRelease own_venc;
 	OBSEncoderAutoRelease own_aenc;
+	// outputs asking for the same encoder with the same settings share the one that is already running
+	EncoderKeys keys;
 	if (venc_name[0]) {
+		keys.first = EncoderKey(settings, true);
+	}
+	if (aenc_name[0]) {
+		keys.second = EncoderKey(settings, false);
+	}
+	for (auto &o : outputs) {
+		if (venc_name[0] && std::get<EncoderKeys>(o).first == keys.first) {
+			venc = obs_output_get_video_encoder(std::get<obs_output_t *>(o));
+		}
+		if (aenc_name[0] && std::get<EncoderKeys>(o).second == keys.second) {
+			aenc = obs_output_get_audio_encoder(std::get<obs_output_t *>(o), 0);
+		}
+	}
+	if (venc_name[0] && !venc) {
 		OBSDataAutoRelease s = obs_data_create();
 		OBSDataAutoRelease ves = obs_data_get_obj(settings, "video_encoder_settings");
 		obs_data_apply(s, ves);
@@ -800,7 +838,7 @@ bool MultistreamDock::StartOutput(obs_data_t *settings, QPushButton *streamButto
 			obs_encoder_set_gpu_scale_type(venc, (obs_scale_type)obs_data_get_int(settings, "scale_type"));
 		}
 	}
-	if (aenc_name[0]) {
+	if (aenc_name[0] && !aenc) {
 		OBSDataAutoRelease s = obs_data_create();
 		OBSDataAutoRelease aes = obs_data_get_obj(settings, "audio_encoder_settings");
 		obs_data_apply(s, aes);
@@ -888,7 +926,7 @@ bool MultistreamDock::StartOutput(obs_data_t *settings, QPushButton *streamButto
 		return false;
 	}
 
-	outputs.push_back({name, output, streamButton});
+	outputs.push_back({name, output, streamButton, keys});
 
 	return true;
 }

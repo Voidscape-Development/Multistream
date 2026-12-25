@@ -19,8 +19,6 @@ private:
 	QToolButton *selectionButton(std::string title, int platform);
 	QWidget *WizardInfoPage(int platform, bool edit = false);
 
-	obs_data_array_t *servicesData = nullptr;
-
 	void resetOutputs();
 	void validateOutputs(QPushButton *confirmButton);
 
@@ -38,7 +36,6 @@ private:
 public:
 	OutputDialog(QDialog *parent, QStringList otherNames);
 	OutputDialog(QDialog *parent, QString name, QString server, QString key, QStringList otherNames, bool edit = true);
-	~OutputDialog();
 
 	QString outputName;
 	QString outputServer;

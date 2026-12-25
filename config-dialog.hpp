@@ -50,6 +50,8 @@ private:
 	std::map<obs_property_t *, QWidget *> encoder_property_widgets;
 	std::map<QWidget *, obs_properties_t *> video_encoder_properties;
 	std::map<QWidget *, obs_properties_t *> audio_encoder_properties;
+	void DestroyProperties(std::map<QWidget *, obs_properties_t *> &map, QWidget *key);
+	QObject rowGuard; // destroyed before the maps above, which disconnects the output rows that outlive them
 
 	QFormLayout *mainOutputsLayout;
 	QFormLayout *verticalOutputsLayout;

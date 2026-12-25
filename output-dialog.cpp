@@ -139,6 +139,13 @@ QComboBox *OutputDialog::generateOutputServerCombo(std::string service, QPushBut
 	}
 
 	// turn the servers rtmp-services lists for this service into selectable options
+	auto module = obs_get_module("rtmp-services");
+	auto servicesPath = module ? obs_module_get_config_path(module, "services.json") : nullptr;
+	auto absolutePath = servicesPath ? os_get_abs_path_ptr(servicesPath) : nullptr;
+	OBSDataAutoRelease allData = absolutePath ? obs_data_create_from_json_file(absolutePath) : nullptr;
+	OBSDataArrayAutoRelease servicesData = obs_data_get_array(allData, "services");
+	bfree(servicesPath);
+	bfree(absolutePath);
 	const size_t total = obs_data_array_count(servicesData);
 	for (size_t idx = 0; idx < total; idx++) {
 		OBSDataAutoRelease item = obs_data_array_item(servicesData, idx);
@@ -237,7 +244,9 @@ QPushButton *OutputDialog::generateBackButton()
 	auto button = generateButton(QString::fromUtf8(obs_module_text("BackButton")));
 
 	connect(button, &QPushButton::clicked, [this] {
-		stackedWidget->setCurrentIndex(0);
+		auto page = stackedWidget->widget(1);
+		stackedWidget->removeWidget(page); // back to the service selection
+		page->deleteLater();
 		resetOutputs();
 	});
 
@@ -255,7 +264,8 @@ QToolButton *OutputDialog::selectionButton(std::string title, int platform)
 	button->setStyleSheet(
 		"min-width: 110px; max-width: 110px; min-height: 90px; max-height: 90px; padding-top: 16px; font-weight: bold;");
 
-	connect(button, &QPushButton::clicked, [this, platform] { stackedWidget->setCurrentIndex(platform); });
+	connect(button, &QPushButton::clicked,
+		[this, platform] { stackedWidget->setCurrentIndex(stackedWidget->addWidget(WizardInfoPage(platform))); });
 
 	return button;
 }
@@ -272,17 +282,6 @@ OutputDialog::OutputDialog(QDialog *parent, QString name, QString server, QStrin
 	  outputServer(server),
 	  outputKey(key)
 {
-	// Load the services from rtmp-services plugin
-	auto module = obs_get_module("rtmp-services");
-	auto servicesPath = module ? obs_module_get_config_path(module, "services.json") : nullptr;
-	auto absolutePath = servicesPath ? os_get_abs_path_ptr(servicesPath) : nullptr;
-	OBSDataAutoRelease allData = absolutePath ? obs_data_create_from_json_file(absolutePath) : nullptr;
-
-	servicesData = obs_data_get_array(allData, "services");
-
-	bfree(servicesPath);
-	bfree(absolutePath);
-
 	setModal(true);
 	setContentsMargins(0, 0, 0, 0);
 	setFixedSize(650, 400);
@@ -296,11 +295,8 @@ OutputDialog::OutputDialog(QDialog *parent, QString name, QString server, QStrin
 		stackedWidget->setStyleSheet("padding: 0px; margin: 0px;");
 		stackedWidget->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 
-		// Service selection page, followed by a page for each platform
+		// Service selection page, the page of the chosen platform is added when it is picked
 		stackedWidget->addWidget(WizardServicePage());
-		for (int platform = ConfigUtils::Kick; platform <= ConfigUtils::Facebook; platform++) {
-			stackedWidget->addWidget(WizardInfoPage(platform));
-		}
 
 		layout->setContentsMargins(0, 0, 0, 0);
 		layout->addWidget(stackedWidget, 1);
@@ -308,11 +304,6 @@ OutputDialog::OutputDialog(QDialog *parent, QString name, QString server, QStrin
 	setLayout(layout);
 	setWindowTitle(obs_module_text(edit ? "EditOutputWindowTitle" : "NewOutputWindowTitle"));
 	show();
-}
-
-OutputDialog::~OutputDialog()
-{
-	obs_data_array_release(servicesData);
 }
 
 QWidget *OutputDialog::WizardServicePage()
@@ -433,9 +424,9 @@ QWidget *OutputDialog::WizardInfoPage(int platform, bool edit)
 
 	// Defaults for when we're changed to
 	if (!edit) {
-		connect(stackedWidget, &QStackedWidget::currentChanged,
-			[this, platform, outputNameField, serverCombo, serverField, outputKeyField, confirmButton] {
-				if (stackedWidget->currentIndex() == platform) {
+		connect(stackedWidget, &QStackedWidget::currentChanged, page,
+			[this, page, outputNameField, serverCombo, serverField, outputKeyField, confirmButton] {
+				if (stackedWidget->currentWidget() == page) {
 					outputName = outputNameField->text();
 					outputServer = serverCombo ? serverCombo->currentData().toString() : serverField->text();
 					outputKey = outputKeyField->text();
