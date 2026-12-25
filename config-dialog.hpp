@@ -50,18 +50,15 @@ private:
 	std::map<obs_property_t *, QWidget *> encoder_property_widgets;
 	std::map<QWidget *, obs_properties_t *> video_encoder_properties;
 	std::map<QWidget *, obs_properties_t *> audio_encoder_properties;
+	void DestroyProperties(std::map<QWidget *, obs_properties_t *> &map, QWidget *key);
+	QObject rowGuard; // destroyed before the maps above, which disconnects the output rows that outlive them
 
 	QFormLayout *mainOutputsLayout;
 	QFormLayout *verticalOutputsLayout;
-	QLabel *newVersion;
-
-	QTextEdit *troubleshooterText;
 
 	QPushButton *verticalAddButton;
 	QToolButton *generalMainButton;
 	QToolButton *generalVerticalButton;
-	QToolButton *generalHelpButton;
-	QToolButton *generalSupportAitumButton;
 
 private slots:
 	void SetGeneralIcon(const QIcon &icon);
@@ -81,8 +78,6 @@ public:
 	void LoadSettings(obs_data_t *settings);
 	void LoadVerticalSettings(bool load);
 	void SaveVerticalSettings();
-	void LoadOutputStats(std::vector<video_t *> *oldVideos);
-	void SetNewerVersion(QString newer_version_available);
 
 public slots:
 };

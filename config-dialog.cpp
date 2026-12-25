@@ -27,35 +27,19 @@
 #include "version.h"
 #include <util/dstr.h>
 
-#include <sstream>
 #include <util/platform.h>
 #include <util/config-file.h>
 #include "output-dialog.hpp"
 #include "config-utils.hpp"
 
-#ifndef _WIN32
-#include <dlfcn.h>
-#endif
-
-template<typename T> std::string to_string_with_precision(const T a_value, const int n = 6)
-{
-	std::ostringstream out;
-	out.precision(n);
-	out << std::fixed << a_value;
-	return std::move(out).str();
-}
-
 void RemoveWidget(QWidget *widget);
-void RemoveLayoutItem(QLayoutItem *item);
 
 OBSBasicSettings::OBSBasicSettings(QMainWindow *parent) : QDialog(parent)
 {
 	setMinimumWidth(983);
 	setMinimumHeight(480);
-	setWindowTitle(obs_module_text("AitumMultistreamSettings"));
+	setWindowTitle(obs_module_text("MultistreamSettings"));
 	setSizeGripEnabled(true);
-
-	const auto main_window = static_cast<QMainWindow *>(obs_frontend_get_main_window());
 
 	listWidget = new QListWidget(this);
 
@@ -75,19 +59,6 @@ OBSBasicSettings::OBSBasicSettings(QMainWindow *parent) : QDialog(parent)
 	listwidgetitem = new QListWidgetItem(listWidget);
 	listwidgetitem->setIcon(QIcon(QString::fromUtf8(":/settings/images/settings/stream.svg")));
 	listwidgetitem->setText(QString::fromUtf8(obs_module_text("VerticalCanvas")));
-
-	listwidgetitem = new QListWidgetItem(listWidget);
-	listwidgetitem->setIcon(main_window->property("defaultIcon").value<QIcon>());
-	listwidgetitem->setText(QString::fromUtf8(obs_module_text("SetupTroubleshooter")));
-	listwidgetitem->setHidden(true);
-
-	listwidgetitem = new QListWidgetItem(listWidget);
-	listwidgetitem->setIcon(main_window->property("defaultIcon").value<QIcon>());
-	listwidgetitem->setText(QString::fromUtf8(obs_module_text("Help")));
-
-	listwidgetitem = new QListWidgetItem(listWidget);
-	listwidgetitem->setIcon(QIcon(QString::fromUtf8(":/aitum/media/aitum.png")));
-	listwidgetitem->setText(QString::fromUtf8(obs_module_text("SupportButton")));
 
 	listWidget->setCurrentRow(0);
 	listWidget->setSpacing(1);
@@ -119,15 +90,9 @@ OBSBasicSettings::OBSBasicSettings(QMainWindow *parent) : QDialog(parent)
 							    QIcon(QString::fromUtf8(":/settings/images/settings/stream.svg")));
 	generalVerticalButton = ConfigUtils::generateMenuButton(QString::fromUtf8(obs_module_text("SettingsVerticalOutputsButton")),
 								QIcon(QString::fromUtf8(":/settings/images/settings/stream.svg")));
-	generalHelpButton = ConfigUtils::generateMenuButton(QString::fromUtf8(obs_module_text("SettingsHelpButton")),
-							    main_window->property("defaultIcon").value<QIcon>());
-	generalSupportAitumButton = ConfigUtils::generateMenuButton(QString::fromUtf8(obs_module_text("SupportButton")),
-								    QIcon(QString::fromUtf8(":/aitum/media/aitum.png")));
 
 	buttonLayout->addWidget(generalMainButton, 0);
 	buttonLayout->addWidget(generalVerticalButton, 0);
-	buttonLayout->addWidget(generalHelpButton, 0);
-	buttonLayout->addWidget(generalSupportAitumButton, 0);
 
 	buttonGroupBox->setLayout(buttonLayout);
 
@@ -165,41 +130,6 @@ OBSBasicSettings::OBSBasicSettings(QMainWindow *parent) : QDialog(parent)
 	scrollArea->setFrameShape(QFrame::NoFrame);
 	settingsPages->addWidget(scrollArea);
 
-	troubleshooterText = new QTextEdit;
-	troubleshooterText->setReadOnly(true);
-
-	scrollArea = new QScrollArea;
-	scrollArea->setWidget(troubleshooterText);
-	scrollArea->setWidgetResizable(true);
-	scrollArea->setLineWidth(0);
-	scrollArea->setFrameShape(QFrame::NoFrame);
-	settingsPages->addWidget(scrollArea);
-
-	// Help page
-	auto helpPage = new QWidget;
-	auto helpPageLayout = new QVBoxLayout;
-	helpPage->setLayout(helpPageLayout);
-	scrollArea = new QScrollArea;
-	scrollArea->setWidget(helpPage);
-	scrollArea->setWidgetResizable(true);
-	scrollArea->setLineWidth(0);
-	scrollArea->setFrameShape(QFrame::NoFrame);
-
-	auto helpInfoBox = ConfigUtils::generateSettingsGroupBox(QString::fromUtf8(obs_module_text("HelpTitle")));
-	helpInfoBox->setStyleSheet("padding-top: 12px");
-	auto helpLayout = new QVBoxLayout;
-	helpInfoBox->setLayout(helpLayout);
-
-	auto helpLabel = new QLabel(QString::fromUtf8(obs_module_text("HelpText")));
-	helpLabel->setStyleSheet("font-size: 14px");
-	helpLabel->setWordWrap(true);
-	helpLabel->setTextFormat(Qt::RichText);
-	helpLabel->setOpenExternalLinks(true);
-	helpLayout->addWidget(helpLabel, 1);
-	helpPageLayout->addWidget(helpInfoBox, 1, Qt::AlignTop);
-
-	settingsPages->addWidget(scrollArea);
-
 	//mainOutputsPage
 
 	mainOutputsLayout = new QFormLayout;
@@ -211,8 +141,6 @@ OBSBasicSettings::OBSBasicSettings(QMainWindow *parent) : QDialog(parent)
 	auto streaming_title = new QLabel(QString::fromUtf8(obs_module_text("MainCanvas")));
 	streaming_title->setStyleSheet(QString::fromUtf8("font-weight: bold;"));
 	streaming_title_layout->addWidget(streaming_title, 0, Qt::AlignLeft);
-	//auto guide_link = new QLabel(QString::fromUtf8("<a href=\"https://l.aitum.tv/vh-streaming-settings\">") + QString::fromUtf8(obs_module_text("ViewGuide")) + QString::fromUtf8("</a>"));
-	//guide_link->setOpenExternalLinks(true);
 
 	auto addButton = new QPushButton(QIcon(":/res/images/plus.svg"), QString::fromUtf8(obs_module_text("AddOutput")));
 	addButton->setProperty("themeID", QVariant(QString::fromUtf8("addIconSmall")));
@@ -259,7 +187,6 @@ OBSBasicSettings::OBSBasicSettings(QMainWindow *parent) : QDialog(parent)
 		delete outputDialog;
 	});
 
-	//streaming_title_layout->addWidget(guide_link, 0, Qt::AlignRight);
 	streaming_title_layout->addWidget(addButton, 0, Qt::AlignRight);
 
 	mainOutputsLayout->addRow(streaming_title_layout);
@@ -297,21 +224,6 @@ OBSBasicSettings::OBSBasicSettings(QMainWindow *parent) : QDialog(parent)
 	streaming_title = new QLabel(QString::fromUtf8(obs_module_text("VerticalCanvas")));
 	streaming_title->setStyleSheet(QString::fromUtf8("font-weight: bold;"));
 	streaming_title_layout->addWidget(streaming_title, 0, Qt::AlignLeft);
-	//auto guide_link = new QLabel(QString::fromUtf8("<a href=\"https://l.aitum.tv/vh-streaming-settings\">") + QString::fromUtf8(obs_module_text("ViewGuide")) + QString::fromUtf8("</a>"));
-	//guide_link->setOpenExternalLinks(true);
-	//	addButton = new QPushButton(QIcon(":/res/images/plus.svg"), QString::fromUtf8(obs_module_text("AddOutput")));
-	//	addButton->setProperty("themeID", QVariant(QString::fromUtf8("addIconSmall")));
-	// 	addButton->setProperty("class", "icon-plus");
-	//	connect(addButton, &QPushButton::clicked, [this] {
-	//		if (!vertical_outputs)
-	//			return;
-	//		auto s = obs_data_create();
-	//		obs_data_set_string(s, "name", obs_module_text("Unnamed"));
-	//		obs_data_array_push_back(vertical_outputs, s);
-	//		AddServer(verticalOutputsLayout, s);
-	//		obs_data_release(s);
-	//	});
-
 	verticalAddButton = new QPushButton(QIcon(":/res/images/plus.svg"), QString::fromUtf8(obs_module_text("AddOutput")));
 	verticalAddButton->setProperty("themeID", QVariant(QString::fromUtf8("addIconSmall")));
 	verticalAddButton->setProperty("class", "icon-plus");
@@ -353,39 +265,7 @@ OBSBasicSettings::OBSBasicSettings(QMainWindow *parent) : QDialog(parent)
 
 	verticalOutputsPage->setLayout(verticalOutputsLayout);
 
-	// Support page
-	QWidget *supportPage = new QWidget;
-	auto supportPageLayout = new QVBoxLayout;
-	supportPage->setLayout(supportPageLayout);
-
-	auto supportInfoBox = ConfigUtils::generateSettingsGroupBox(QString::fromUtf8(obs_module_text("SupportTitle")));
-	supportInfoBox->setStyleSheet("padding-top: 12px");
-	auto supportLayout = new QVBoxLayout;
-	supportInfoBox->setLayout(supportLayout);
-
-	auto supportLabel = new QLabel(QString::fromUtf8(obs_module_text("SupportText")));
-	supportLabel->setStyleSheet("font-size: 14px");
-	supportLabel->setWordWrap(true);
-	supportLabel->setTextFormat(Qt::RichText);
-	supportLabel->setOpenExternalLinks(true);
-	supportLayout->addWidget(supportLabel, 1);
-	supportPageLayout->addWidget(supportInfoBox, 1, Qt::AlignTop);
-
-	settingsPages->addWidget(supportPage);
-
-	///
-	const auto version =
-		new QLabel(QString::fromUtf8(obs_module_text("Version")) + " " + QString::fromUtf8(PROJECT_VERSION) + " " +
-			   QString::fromUtf8(obs_module_text("MadeBy")) + " <a href=\"https://aitum.tv\">Aitum</a>");
-	version->setOpenExternalLinks(true);
-	version->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-
-	newVersion = new QLabel;
-	newVersion->setProperty("themeID", "warning");
-	newVersion->setProperty("class", "text-warning");
-	newVersion->setVisible(false);
-	newVersion->setOpenExternalLinks(true);
-	newVersion->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+	const auto version = new QLabel(QString::fromUtf8(obs_module_text("Version")) + " " + QString::fromUtf8(PROJECT_VERSION));
 
 	auto buttonBox = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
 
@@ -394,7 +274,6 @@ OBSBasicSettings::OBSBasicSettings(QMainWindow *parent) : QDialog(parent)
 
 	QHBoxLayout *bottomLayout = new QHBoxLayout;
 	bottomLayout->addWidget(version, 1, Qt::AlignLeft);
-	bottomLayout->addWidget(newVersion, 1, Qt::AlignLeft);
 	bottomLayout->addWidget(buttonBox, 0, Qt::AlignRight);
 
 	QHBoxLayout *contentLayout = new QHBoxLayout;
@@ -415,10 +294,6 @@ OBSBasicSettings::OBSBasicSettings(QMainWindow *parent) : QDialog(parent)
 	connect(generalMainButton, &QPushButton::clicked, [this] { listWidget->setCurrentRow(1); });
 
 	connect(generalVerticalButton, &QPushButton::clicked, [this] { listWidget->setCurrentRow(2); });
-
-	connect(generalHelpButton, &QPushButton::clicked, [this] { listWidget->setCurrentRow(listWidget->count() - 2); });
-
-	connect(generalSupportAitumButton, &QPushButton::clicked, [this] { listWidget->setCurrentRow(listWidget->count() - 1); });
 }
 
 OBSBasicSettings::~OBSBasicSettings()
@@ -525,9 +400,24 @@ void OBSBasicSettings::SetAdvancedIcon(const QIcon &icon)
 	UNUSED_PARAMETER(icon);
 }
 
+void OBSBasicSettings::DestroyProperties(std::map<QWidget *, obs_properties_t *> &map, QWidget *key)
+{
+	auto it = map.find(key);
+	if (it == map.end())
+		return;
+	for (auto property = obs_properties_first(it->second); property; obs_property_next(&property))
+		encoder_property_widgets.erase(property);
+	obs_properties_destroy(it->second);
+	map.erase(it);
+}
+
 void OBSBasicSettings::AddServer(QFormLayout *outputsLayout, obs_data_t *settings, obs_data_array_t *outputs)
 {
 	auto serverGroup = new QGroupBox;
+	connect(serverGroup, &QObject::destroyed, &rowGuard, [this, serverGroup] {
+		DestroyProperties(video_encoder_properties, serverGroup);
+		DestroyProperties(audio_encoder_properties, serverGroup);
+	});
 	serverGroup->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
 	serverGroup->setProperty("altColor", QVariant(true));
 	serverGroup->setProperty("customTitle", QVariant(true));
@@ -745,9 +635,13 @@ void OBSBasicSettings::AddServer(QFormLayout *outputsLayout, obs_data_t *setting
 
 	videoEncoderGroupLayout->addRow(scale);
 
+	// encoder properties can be slow to query, so they are only built for outputs that show them
+	auto showsProperties = [settings] {
+		return obs_data_get_bool(settings, "expanded") && obs_data_get_bool(settings, "advanced");
+	};
 	connect(videoEncoder, &QComboBox::currentIndexChanged,
 		[this, serverGroup, advancedGroupLayout, videoPageLayout, videoEncoder, videoEncoderIndex, videoEncoderGroup,
-		 videoEncoderGroupLayout, settings, videoPage, main] {
+		 videoEncoderGroupLayout, settings, videoPage, main, showsProperties] {
 			auto encoder_string = videoEncoder->currentData().toString().toUtf8();
 			auto encoder = encoder_string.constData();
 			const bool encoder_changed = strcmp(obs_data_get_string(settings, "video_encoder"), encoder) != 0;
@@ -768,14 +662,12 @@ void OBSBasicSettings::AddServer(QFormLayout *outputsLayout, obs_data_t *setting
 					videoPageLayout->setRowVisible(videoEncoderIndex, false);
 				if (!videoEncoderGroup->isVisibleTo(videoPage))
 					videoEncoderGroup->setVisible(true);
-				auto t = video_encoder_properties.find(serverGroup);
-				if (t != video_encoder_properties.end()) {
-					obs_properties_destroy(t->second);
-					video_encoder_properties.erase(t);
-				}
+				DestroyProperties(video_encoder_properties, serverGroup);
 				for (int i = videoEncoderGroupLayout->rowCount() - 1; i >= 2; i--) {
 					videoEncoderGroupLayout->removeRow(i);
 				}
+				if (!showsProperties())
+					return;
 				auto ves = encoder_changed ? nullptr : obs_data_get_obj(settings, "video_encoder_settings");
 				if (!ves) {
 					auto defaults = obs_encoder_defaults(encoder);
@@ -867,7 +759,7 @@ void OBSBasicSettings::AddServer(QFormLayout *outputsLayout, obs_data_t *setting
 
 	connect(audioEncoder, &QComboBox::currentIndexChanged,
 		[this, serverGroup, advancedGroupLayout, audioPageLayout, audioEncoder, audioEncoderGroup, audioEncoderGroupLayout,
-		 audioTrack, settings, audioPage] {
+		 audioTrack, settings, audioPage, showsProperties] {
 			auto encoder_string = audioEncoder->currentData().toString().toUtf8();
 			auto encoder = encoder_string.constData();
 			const bool encoder_changed = !encoder_string.isEmpty() &&
@@ -875,14 +767,12 @@ void OBSBasicSettings::AddServer(QFormLayout *outputsLayout, obs_data_t *setting
 			if (encoder_changed)
 				obs_data_set_string(settings, "audio_encoder", encoder);
 
-			auto t = audio_encoder_properties.find(serverGroup);
-			if (t != audio_encoder_properties.end()) {
-				obs_properties_destroy(t->second);
-				audio_encoder_properties.erase(t);
-			}
+			DestroyProperties(audio_encoder_properties, serverGroup);
 			for (int i = audioEncoderGroupLayout->rowCount() - 1; i >= 0; i--) {
 				audioEncoderGroupLayout->removeRow(i);
 			}
+			if (!showsProperties())
+				return;
 			auto aes = encoder_changed ? nullptr : obs_data_get_obj(settings, "audio_encoder_settings");
 			if (!aes) {
 				auto defaults = obs_encoder_defaults(encoder);
@@ -909,24 +799,35 @@ void OBSBasicSettings::AddServer(QFormLayout *outputsLayout, obs_data_t *setting
 		audioEncoder->setCurrentIndex(-1);
 	audioEncoder->setCurrentIndex(audio_encoder_index);
 
+	auto loadProperties = [this, serverGroup, videoEncoder, audioEncoder, showsProperties] {
+		if (!showsProperties())
+			return;
+		if (!video_encoder_properties.count(serverGroup))
+			emit videoEncoder->currentIndexChanged(videoEncoder->currentIndex());
+		if (!audio_encoder_properties.count(serverGroup))
+			emit audioEncoder->currentIndexChanged(audioEncoder->currentIndex());
+	};
+
 	auto advancedButton = new QCheckBox(QString::fromUtf8(obs_module_text("EditEncoderSettings")));
 	advancedButton->setCheckable(true);
 	advancedButton->setChecked(advanced);
 #if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
-	connect(advancedButton, &QCheckBox::checkStateChanged, [advancedButton, advancedTabWidget, settings] {
+	connect(advancedButton, &QCheckBox::checkStateChanged, [advancedButton, advancedTabWidget, settings, loadProperties] {
 #else
-	connect(advancedButton, &QCheckBox::stateChanged, [advancedButton, advancedTabWidget, settings] {
+	connect(advancedButton, &QCheckBox::stateChanged, [advancedButton, advancedTabWidget, settings, loadProperties] {
 #endif
 		const bool is_advanced = advancedButton->isChecked();
 		advancedTabWidget->setVisible(is_advanced);
 		obs_data_set_bool(settings, "advanced", is_advanced);
+		loadProperties();
 	});
 
 	advancedGroupLayout->addWidget(advancedButton);
 
-	connect(streaming_title, &QToolButton::toggled, [advancedGroup, streaming_title, settings](bool checked) {
+	connect(streaming_title, &QToolButton::toggled, [advancedGroup, streaming_title, settings, loadProperties](bool checked) {
 		advancedGroup->setVisible(checked);
 		obs_data_set_bool(settings, "expanded", checked);
+		loadProperties();
 		streaming_title->setArrowType(checked ? Qt::ArrowType::DownArrow : Qt::ArrowType::RightArrow);
 	});
 
@@ -1013,15 +914,13 @@ void OBSBasicSettings::AddServer(QFormLayout *outputsLayout, obs_data_t *setting
 void OBSBasicSettings::LoadVerticalSettings(bool load)
 {
 	while (verticalOutputsLayout->rowCount() > 1) {
-		auto i = verticalOutputsLayout->takeRow(1).fieldItem;
-		RemoveLayoutItem(i);
 		verticalOutputsLayout->removeRow(1);
 	}
 	if (load) {
 		auto ph = obs_get_proc_handler();
 		struct calldata cd;
 		calldata_init(&cd);
-		if (!proc_handler_call(ph, "aitum_vertical_get_stream_settings", &cd)) {
+		if (!proc_handler_call(ph, "vertical_get_stream_settings", &cd)) {
 			// Disable button if we don't have vertical
 			verticalAddButton->setEnabled(false);
 			calldata_free(&cd);
@@ -1049,15 +948,13 @@ void OBSBasicSettings::SaveVerticalSettings()
 	struct calldata cd;
 	calldata_init(&cd);
 	calldata_set_ptr(&cd, "outputs", vertical_outputs);
-	proc_handler_call(ph, "aitum_vertical_set_stream_settings", &cd);
+	proc_handler_call(ph, "vertical_set_stream_settings", &cd);
 	calldata_free(&cd);
 }
 
 void OBSBasicSettings::LoadSettings(obs_data_t *settings)
 {
 	while (mainOutputsLayout->rowCount() > 2) {
-		auto i = mainOutputsLayout->takeRow(2).fieldItem;
-		RemoveLayoutItem(i);
 		mainOutputsLayout->removeRow(2);
 	}
 	main_settings = settings;
@@ -1093,7 +990,7 @@ void OBSBasicSettings::AddProperty(obs_properties_t *properties, obs_property_t 
 					w->setVisible(false);
 			}
 		}
-		encoder_property_widgets.emplace(property, widget);
+		encoder_property_widgets[property] = widget;
 #if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
 		connect(widget, &QCheckBox::checkStateChanged, [this, properties, property, settings, widget, layout] {
 #else
@@ -1119,7 +1016,7 @@ void OBSBasicSettings::AddProperty(obs_properties_t *properties, obs_property_t 
 			widget->setVisible(false);
 			label->setVisible(false);
 		}
-		encoder_property_widgets.emplace(property, widget);
+		encoder_property_widgets[property] = widget;
 		connect(widget, &QSpinBox::valueChanged, [this, properties, property, settings, widget, layout] {
 			obs_data_set_int(settings, obs_property_name(property), widget->value());
 			if (obs_property_modified(property, settings)) {
@@ -1141,7 +1038,7 @@ void OBSBasicSettings::AddProperty(obs_properties_t *properties, obs_property_t 
 			widget->setVisible(false);
 			label->setVisible(false);
 		}
-		encoder_property_widgets.emplace(property, widget);
+		encoder_property_widgets[property] = widget;
 		connect(widget, &QDoubleSpinBox::valueChanged, [this, properties, property, settings, widget, layout] {
 			obs_data_set_double(settings, obs_property_name(property), widget->value());
 			if (obs_property_modified(property, settings)) {
@@ -1161,7 +1058,7 @@ void OBSBasicSettings::AddProperty(obs_properties_t *properties, obs_property_t 
 				widget->setVisible(false);
 				label->setVisible(false);
 			}
-			encoder_property_widgets.emplace(property, widget);
+			encoder_property_widgets[property] = widget;
 			connect(widget, &QPlainTextEdit::textChanged, [this, properties, property, settings, widget, layout] {
 				obs_data_set_string(settings, obs_property_name(property), widget->toPlainText().toUtf8());
 				if (obs_property_modified(property, settings)) {
@@ -1179,7 +1076,7 @@ void OBSBasicSettings::AddProperty(obs_properties_t *properties, obs_property_t 
 				widget->setVisible(false);
 				label->setVisible(false);
 			}
-			encoder_property_widgets.emplace(property, widget);
+			encoder_property_widgets[property] = widget;
 			if (text_type != OBS_TEXT_INFO) {
 				connect(widget, &QLineEdit::textChanged, [this, properties, property, settings, widget, layout] {
 					obs_data_set_string(settings, obs_property_name(property), widget->text().toUtf8());
@@ -1245,7 +1142,7 @@ void OBSBasicSettings::AddProperty(obs_properties_t *properties, obs_property_t 
 			widget->setVisible(false);
 			label->setVisible(false);
 		}
-		encoder_property_widgets.emplace(property, widget);
+		encoder_property_widgets[property] = widget;
 		switch (format) {
 		case OBS_COMBO_FORMAT_INT:
 			connect(widget, &QComboBox::currentIndexChanged, [this, properties, property, settings, widget, layout] {
@@ -1301,12 +1198,12 @@ void OBSBasicSettings::AddProperty(obs_properties_t *properties, obs_property_t 
 
 void OBSBasicSettings::RefreshProperties(obs_properties_t *properties, QFormLayout *layout)
 {
-
 	obs_property_t *property = obs_properties_first(properties);
 	while (property) {
-		auto widget = encoder_property_widgets.at(property);
+		auto it = encoder_property_widgets.find(property);
+		auto widget = it != encoder_property_widgets.end() ? it->second : nullptr;
 		auto visible = obs_property_visible(property);
-		if (widget->isVisible() != visible) {
+		if (widget && widget->isVisible() != visible) {
 			widget->setVisible(visible);
 			int row = 0;
 			layout->getWidgetPosition(widget, &row, nullptr);
@@ -1319,179 +1216,4 @@ void OBSBasicSettings::RefreshProperties(obs_properties_t *properties, QFormLayo
 		}
 		obs_property_next(&property);
 	}
-}
-static bool obs_encoder_parent_video_loaded = false;
-static video_t *(*obs_encoder_parent_video_wrapper)(const obs_encoder_t *encoder) = nullptr;
-
-void OBSBasicSettings::LoadOutputStats(std::vector<video_t *> *oldVideos)
-{
-	if (!obs_encoder_parent_video_loaded) {
-#ifdef _WIN32
-		void *dl = os_dlopen("obs");
-#else
-		void *dl = dlopen(nullptr, RTLD_LAZY);
-#endif
-		if (dl) {
-			auto sym = os_dlsym(dl, "obs_encoder_parent_video");
-			if (sym)
-				obs_encoder_parent_video_wrapper = (video_t * (*)(const obs_encoder_t *encoder)) sym;
-			os_dlclose(dl);
-		}
-		obs_encoder_parent_video_loaded = true;
-	}
-	std::vector<std::tuple<video_t *, obs_encoder_t *, obs_output_t *>> refs;
-	obs_enum_outputs(
-		[](void *param, obs_output_t *output) {
-			auto refs2 = (std::vector<std::tuple<video_t *, obs_encoder_t *, obs_output_t *>> *)param;
-			auto ec = 0;
-			for (size_t i = 0; i < MAX_OUTPUT_VIDEO_ENCODERS; i++) {
-				auto venc = obs_output_get_video_encoder2(output, i);
-				if (!venc)
-					continue;
-				ec++;
-				video_t *video = obs_encoder_parent_video_wrapper ? obs_encoder_parent_video_wrapper(venc)
-										  : obs_encoder_video(venc);
-				if (!video)
-					video = obs_output_video(output);
-				refs2->push_back(std::tuple<video_t *, obs_encoder_t *, obs_output_t *>(video, venc, output));
-			}
-			if (!ec) {
-				refs2->push_back(std::tuple<video_t *, obs_encoder_t *, obs_output_t *>(obs_output_video(output),
-													nullptr, output));
-			}
-			return true;
-		},
-		&refs);
-	std::sort(refs.begin(), refs.end(),
-		  [](std::tuple<video_t *, obs_encoder_t *, obs_output_t *> const &a,
-		     std::tuple<video_t *, obs_encoder_t *, obs_output_t *> const &b) {
-			  video_t *va;
-			  video_t *vb;
-			  obs_encoder_t *ea;
-			  obs_encoder_t *eb;
-			  obs_output_t *oa;
-			  obs_output_t *ob;
-			  std::tie(va, ea, oa) = a;
-			  std::tie(vb, eb, ob) = b;
-			  if (va == vb) {
-				  if (ea == eb) {
-					  return oa < ob;
-				  }
-				  return va < vb;
-			  }
-			  return va < vb;
-		  });
-	std::string stats;
-	video_t *last_video = nullptr;
-	auto video_count = 0;
-	video_t *vertical_video = nullptr;
-	auto ph = obs_get_proc_handler();
-	struct calldata cd;
-	calldata_init(&cd);
-	if (proc_handler_call(ph, "aitum_vertical_get_video", &cd))
-		vertical_video = (video_t *)calldata_ptr(&cd, "video");
-	calldata_free(&cd);
-	for (auto it = refs.begin(); it != refs.end(); it++) {
-		video_t *video;
-		obs_encoder_t *encoder;
-		obs_output_t *output;
-		std::tie(video, encoder, output) = *it;
-
-		if (!video) {
-			stats += "No Canvas ";
-		} else if (vertical_video && vertical_video == video) {
-			stats += "Vertical Canvas ";
-		} else if (video == obs_get_video()) {
-			stats += "Main Canvas ";
-		} else if (std::find(oldVideos->begin(), oldVideos->end(), video) != oldVideos->end()) {
-			stats += "Old Main Canvas ";
-		} else {
-			if (last_video != video) {
-				video_count++;
-				last_video = video;
-			}
-			stats += "Custom Canvas ";
-			stats += std::to_string(video_count);
-			stats += " ";
-		}
-		if (video && std::find(oldVideos->begin(), oldVideos->end(), video) != oldVideos->end()) {
-			stats += obs_output_active(output) ? "Active " : "Inactive ";
-		} else if (encoder) {
-			stats += "(";
-			stats += std::to_string(obs_encoder_get_width(encoder));
-			stats += "x";
-			stats += std::to_string(obs_encoder_get_height(encoder));
-			stats += ") ";
-			stats += obs_encoder_get_name(encoder);
-			stats += "(";
-			stats += obs_encoder_get_id(encoder);
-			stats += ") ";
-			stats += to_string_with_precision(
-				video_output_get_frame_rate(video) / obs_encoder_get_frame_rate_divisor(encoder), 2);
-			stats += "fps ";
-			stats += obs_encoder_active(encoder) ? "Active " : "Inactive ";
-			if (video) {
-				stats += "skipped frames ";
-				stats += std::to_string(video_output_get_skipped_frames(video));
-				stats += "/";
-				stats += std::to_string(video_output_get_total_frames(video));
-				stats += " ";
-			}
-		} else if (video) {
-			stats += "(";
-			stats += std::to_string(video_output_get_width(video));
-			stats += "x";
-			stats += std::to_string(video_output_get_height(video));
-			stats += ") ";
-			stats += to_string_with_precision(video_output_get_frame_rate(video), 2);
-			stats += "fps ";
-			stats += video_output_active(video) ? "Active " : "Inactive ";
-			stats += "skipped frames ";
-			stats += std::to_string(video_output_get_skipped_frames(video));
-			stats += "/";
-			stats += std::to_string(video_output_get_total_frames(video));
-			stats += " ";
-		} else {
-			stats += "(";
-			stats += std::to_string(obs_output_get_width(output));
-			stats += "x";
-			stats += std::to_string(obs_output_get_height(output));
-			stats += ") ";
-			stats += obs_output_active(output) ? "Active " : "Inactive ";
-		}
-		stats += obs_output_get_name(output);
-		stats += "(";
-		stats += obs_output_get_id(output);
-		stats += ") ";
-		stats += std::to_string(obs_output_get_connect_time_ms(output));
-		stats += "ms ";
-		//obs_output_get_total_bytes(output);
-		stats += "dropped frames ";
-		stats += std::to_string(obs_output_get_frames_dropped(output));
-		stats += "/";
-		stats += std::to_string(obs_output_get_total_frames(output));
-		obs_service_t *service = obs_output_get_service(output);
-		if (service) {
-			stats += " ";
-			stats += obs_service_get_name(service);
-			stats += "(";
-			stats += obs_service_get_id(service);
-			stats += ")";
-			auto url = obs_service_get_connect_info(service, OBS_SERVICE_CONNECT_INFO_SERVER_URL);
-			if (url) {
-				stats += " ";
-				stats += url;
-			}
-		}
-		stats += "\n";
-	}
-	troubleshooterText->setText(QString::fromUtf8(stats));
-}
-
-void OBSBasicSettings::SetNewerVersion(QString newer_version_available)
-{
-	if (newer_version_available.isEmpty())
-		return;
-	newVersion->setText(QString::fromUtf8(obs_module_text("NewVersion")).arg(newer_version_available));
-	newVersion->setVisible(true);
 }

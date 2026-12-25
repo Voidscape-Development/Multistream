@@ -1,6 +1,5 @@
 <RCC>
-  <qresource prefix="/aitum">
-    <file>media/aitum.png</file>
+  <qresource prefix="/multistream">
     <file>media/stream.svg</file>
     <file>media/streaming.svg</file>
 	<file>media/facebook.png</file>
