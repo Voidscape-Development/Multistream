@@ -1119,14 +1119,15 @@ static void vendor_request_set_output(obs_data_t *request_data, obs_data_t *resp
 	QMetaObject::invokeMethod(
 		md,
 		[md, &success, &name, start] {
-			for (auto w : md->findChildren<QGroupBox *>(name)) {
-				auto button = w->findChild<QPushButton *>(QStringLiteral("canvasStream"));
-				if (button && button->isChecked() != start) {
-					QMetaObject::invokeMethod(button, [button] { button->click(); }, Qt::QueuedConnection);
-				}
-				success = true;
+			auto w = md->findChild<QGroupBox *>(name);
+			if (!w) {
 				return;
 			}
+			auto button = w->findChild<QPushButton *>(QStringLiteral("canvasStream"));
+			if (button && button->isChecked() != start) {
+				QMetaObject::invokeMethod(button, [button] { button->click(); }, Qt::QueuedConnection);
+			}
+			success = true;
 		},
 		Qt::BlockingQueuedConnection);
 	obs_data_set_bool(response_data, "success", success);
