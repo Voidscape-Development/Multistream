@@ -9,25 +9,11 @@
 #include <QWidget>
 #include <QIcon>
 #include <QToolButton>
-#include <QPainter>
-#include <QPixmap>
-#include <QFont>
 
 #include "obs.h"
 #include "obs-module.h"
 #include "obs-frontend-api.h"
 #include <util/dstr.h>
-
-// Generate buttons for default/custom stuff
-QPushButton *ConfigUtils::generateButton(QString buttonText)
-{
-	auto styles = QString::fromUtf8("QPushButton[unselected=\"true\"] { background: pink; }");
-
-	auto button = new QPushButton(buttonText);
-	button->setStyleSheet(styles);
-
-	return button;
-}
 
 // Generate settings groupbox
 QGroupBox *ConfigUtils::generateSettingsGroupBox(QString headingText)
@@ -53,51 +39,29 @@ QToolButton *ConfigUtils::generateMenuButton(QString title, QIcon icon)
 	return button;
 }
 
-// Generate QIcon from emoji
-QIcon ConfigUtils::generateEmojiQIcon(QString emoji)
+// Platform deciphered from the endpoint
+ConfigUtils::Platform ConfigUtils::getPlatformFromEndpoint(const QString &endpoint)
 {
-	QPixmap pixmap(32, 32);
-	pixmap.fill(Qt::transparent);
-
-	QPainter painter(&pixmap);
-	QFont font = painter.font();
-	font.setPixelSize(32);
-	painter.setFont(font);
-	painter.drawText(pixmap.rect(), Qt::AlignCenter, emoji);
-
-	return QIcon(pixmap);
-}
-
-// For setting the active property stuff on buttons
-void ConfigUtils::updateButtonStyles(QPushButton *defaultButton, QPushButton *customButton, int activeIndex)
-{
-	defaultButton->setProperty("unselected", activeIndex != 0 ? true : false);
-	customButton->setProperty("unselected", activeIndex != 1 ? true : false);
-}
-
-// Platform icons deciphered from endpoints
-QIcon ConfigUtils::getPlatformIconFromEndpoint(QString endpoint)
-{
-
-	if (endpoint.contains(QString::fromUtf8("ingest.global-contribute.live-video.net")) ||
-	    endpoint.contains(QString::fromUtf8(".contribute.live-video.net")) ||
-	    endpoint.contains(QString::fromUtf8(".twitch.tv"))) { // twitch
-		return QIcon(":/aitum/media/twitch.png");
-	} else if (endpoint.contains(QString::fromUtf8(".youtube.com"))) { // youtube
-		return QIcon(":/aitum/media/youtube.png");
-	} else if (endpoint.contains(QString::fromUtf8("fa723fc1b171.global-contribute.live-video.net"))) { // kick
-		return QIcon(":/aitum/media/kick.png");
-	} else if (endpoint.contains(QString::fromUtf8(".tiktokcdn"))) { // tiktok
-		return QIcon(":/aitum/media/tiktok.png");
-	} else if (endpoint.contains(QString::fromUtf8(".pscp.tv")) ||
-		   endpoint.contains(QString::fromUtf8(".live.x.com"))) { // twitter
-		return QIcon(":/aitum/media/twitter.png");
-	} else if (endpoint.contains(QString::fromUtf8(".facebook.com")) ||
-		   endpoint.contains(QString::fromUtf8(".fbcdn.net"))) { // facebook
-		return QIcon(":/aitum/media/facebook.png");
-	} else if (endpoint.contains(QString::fromUtf8(".vimeo.com"))) { // vimeo
-		return QIcon(":/aitum/media/vimeo.png");
-	} else { // unknown
-		return QIcon(":/aitum/media/unknown.png");
+	if (endpoint.contains("fa723fc1b171.global-contribute.live-video.net")) {
+		return Kick;
+	} else if (endpoint.contains(".contribute.live-video.net") || endpoint.contains(".twitch.tv")) {
+		return Twitch;
+	} else if (endpoint.contains(".youtube.com")) {
+		return YouTube;
+	} else if (endpoint.contains(".tiktokcdn")) {
+		return TikTok;
+	} else if (endpoint.contains(".pscp.tv") || endpoint.contains(".live.x.com")) {
+		return Twitter;
+	} else if (endpoint.contains(".facebook.com") || endpoint.contains(".fbcdn.net")) {
+		return Facebook;
+	} else if (endpoint.contains(".vimeo.com")) {
+		return Vimeo;
 	}
+	return Unknown;
+}
+
+QIcon ConfigUtils::getPlatformIcon(Platform platform)
+{
+	static const char *names[] = {"", "kick", "youtube", "twitter", "unknown", "twitch", "vimeo", "tiktok", "facebook"};
+	return QIcon(QString(":/multistream/media/%1.png").arg(names[platform]));
 }

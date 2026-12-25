@@ -16,31 +16,12 @@ class OutputDialog : public QDialog {
 private:
 	QWidget *WizardServicePage();
 
-	QToolButton *selectionButton(std::string title, QIcon icon, int selectionStep);
+	QToolButton *selectionButton(std::string title, int platform);
+	QWidget *WizardInfoPage(int platform, bool edit = false);
 
-	QWidget *WizardInfoKick(bool edit = false);
-	QWidget *WizardInfoYouTube(bool edit = false);
-	QWidget *WizardInfoTwitter(bool edit = false);
-	QWidget *WizardInfoUnknown(bool edit = false);
-	QWidget *WizardInfoTwitch(bool edit = false);
-	QWidget *WizardInfoVimeo(bool edit = false);
-	QWidget *WizardInfoTikTok(bool edit = false);
-	QWidget *WizardInfoFacebook(bool edit = false);
-
-	// Platform icons
-	QIcon platformIconTwitch = QIcon(":/aitum/media/twitch.png");
-	QIcon platformIconYouTube = QIcon(":/aitum/media/youtube.png");
-	QIcon platformIconKick = QIcon(":/aitum/media/kick.png");
-	QIcon platformIconTikTok = QIcon(":/aitum/media/tiktok.png");
-	QIcon platformIconTwitter = QIcon(":/aitum/media/twitter.png");
-	QIcon platformIconVimeo = QIcon(":/aitum/media/vimeo.png");
-	QIcon platformIconFacebook = QIcon(":/aitum/media/facebook.png");
-	QIcon platformIconUnknown = QIcon(":/aitum/media/unknown.png");
-
-	obs_data_array_t *servicesData;
+	obs_data_array_t *servicesData = nullptr;
 
 	void resetOutputs();
-	void acceptOutputs();
 	void validateOutputs(QPushButton *confirmButton);
 
 	// Generators
@@ -51,14 +32,12 @@ private:
 	QHBoxLayout *generateWizardButtonLayout(QPushButton *confirmButton, QPushButton *serviceButton, bool edit);
 	QPushButton *generateBackButton();
 
-	obs_data_t *getService(std::string serviceName);
-
-	QStackedWidget *stackedWidget;
+	QStackedWidget *stackedWidget = nullptr;
 	QStringList otherNames;
 
 public:
 	OutputDialog(QDialog *parent, QStringList otherNames);
-	OutputDialog(QDialog *parent, QString name, QString server, QString key, QStringList otherNames);
+	OutputDialog(QDialog *parent, QString name, QString server, QString key, QStringList otherNames, bool edit = true);
 	~OutputDialog();
 
 	QString outputName;

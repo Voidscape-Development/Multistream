@@ -3,7 +3,7 @@
 #include "obs-module.h"
 #include "version.h"
 #include <obs-frontend-api.h>
-#include <QDesktopServices>
+#include <obs.hpp>
 #include <QGroupBox>
 #include <QLabel>
 #include <QMainWindow>
@@ -14,64 +14,30 @@
 #include <util/config-file.h>
 #include <util/platform.h>
 
-extern "C" {
-#include "file-updater.h"
-}
-
 OBS_DECLARE_MODULE()
-OBS_MODULE_AUTHOR("Aitum");
-OBS_MODULE_USE_DEFAULT_LOCALE("aitum-multistream", "en-US")
+OBS_MODULE_AUTHOR("Voidscape Development");
+OBS_MODULE_USE_DEFAULT_LOCALE("multistream", "en-US")
 
 static MultistreamDock *multistream_dock = nullptr;
-
-update_info_t *version_update_info = nullptr;
-
-bool version_info_downloaded(void *param, struct file_download_data *file)
-{
-	UNUSED_PARAMETER(param);
-	if (!file || !file->buffer.num) {
-		return true;
-	}
-	if (multistream_dock) {
-		QMetaObject::invokeMethod(multistream_dock, "ApiInfo",
-					  Q_ARG(QString, QString::fromUtf8((const char *)file->buffer.array)));
-	}
-
-	if (version_update_info) {
-		update_info_destroy(version_update_info);
-		version_update_info = nullptr;
-	}
-	return true;
-}
 
 bool obs_module_load(void)
 {
 	if (obs_get_module("aitum-stream-suite")) {
-		blog(LOG_ERROR, "[Aitum Multistream] Aitum Stream Suite detected, please uninstall it to use Aitum Multistream.");
+		blog(LOG_ERROR, "[Multistream] Aitum Stream Suite detected, please uninstall it to use Multistream.");
 		return false;
 	}
-	blog(LOG_INFO, "[Aitum-Multistream] loaded version %s", PROJECT_VERSION);
+	blog(LOG_INFO, "[Multistream] loaded version %s", PROJECT_VERSION);
 
 	const auto main_window = static_cast<QMainWindow *>(obs_frontend_get_main_window());
 	multistream_dock = new MultistreamDock(main_window);
-	obs_frontend_add_dock_by_id("AitumMultistreamDock", obs_module_text("AitumMultistream"), multistream_dock);
-
-	std::string url = "https://api.aitum.tv/plugin/multi?version=" PROJECT_VERSION;
-	const char *pguid = config_get_string(obs_frontend_get_app_config(), "General", "InstallGUID");
-	if (pguid) {
-		url += "&uuid=";
-		url += pguid;
-	}
-
-	version_update_info =
-		update_info_create_single("[Aitum Multistream]", "OBS", url.c_str(), version_info_downloaded, nullptr);
+	obs_frontend_add_dock_by_id("MultistreamDock", obs_module_text("Multistream"), multistream_dock);
 	return true;
 }
 
 void obs_module_post_load()
 {
 	if (obs_get_module("aitum-stream-suite")) {
-		obs_frontend_remove_dock("AitumMultistreamDock");
+		obs_frontend_remove_dock("MultistreamDock");
 		if (multistream_dock) {
 			multistream_dock->deleteLater();
 		}
@@ -83,18 +49,12 @@ void obs_module_post_load()
 
 void obs_module_unload()
 {
-	if (version_update_info) {
-		update_info_destroy(version_update_info);
-		version_update_info = nullptr;
-	}
-	if (multistream_dock) {
-		delete multistream_dock;
-	}
+	delete multistream_dock;
 }
 
 const char *obs_module_name(void)
 {
-	return obs_module_text("AitumMultistream");
+	return obs_module_text("Multistream");
 }
 
 void RemoveWidget(QWidget *widget);
@@ -141,6 +101,27 @@ void MultistreamDock::outputButtonStyle(QPushButton *button)
 	button->setIcon(button->isChecked() ? streamActiveIcon : streamInactiveIcon);
 }
 
+void MultistreamDock::setButtonChecked(QPushButton *button, bool checked)
+{
+	if (button && button->isChecked() != checked) {
+		button->setChecked(checked);
+		outputButtonStyle(button);
+	}
+}
+
+// Asks for confirmation when OBS is set to warn before starting or stopping a stream
+bool MultistreamDock::ConfirmStream(bool start)
+{
+	if (!isVisible() || !config_get_bool(obs_frontend_get_user_config(), "BasicWindow",
+					     start ? "WarnBeforeStartingStream" : "WarnBeforeStoppingStream")) {
+		return true;
+	}
+	return QMessageBox::question(
+		       this, QString::fromUtf8(obs_frontend_get_locale_string(start ? "ConfirmStart.Title" : "ConfirmStop.Title")),
+		       QString::fromUtf8(obs_frontend_get_locale_string(start ? "ConfirmStart.Text" : "ConfirmStop.Text")),
+		       QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes;
+}
+
 // Common styling things here
 auto canvasGroupStyle = QString("padding: 0px 0px 0px 0px;");                          // Main Canvas, Vertical Canvas
 auto canvasGroupHeaderStyle = QString("padding: 0px 0px 0px 0px; font-weight: bold;"); // header of each group
@@ -168,11 +149,6 @@ void showVerticalWarning(QVBoxLayout *verticalLayout)
 	verticalWarning->setLayout(verticalWarningLayout);
 
 	verticalLayout->addWidget(verticalWarning);
-}
-
-config_t *get_user_config(void)
-{
-	return obs_frontend_get_user_config();
 }
 
 MultistreamDock::MultistreamDock(QWidget *parent) : QFrame(parent)
@@ -237,42 +213,14 @@ MultistreamDock::MultistreamDock(QWidget *parent) : QFrame(parent)
 	outputButtonStyle(mainStreamButton);
 
 	connect(mainStreamButton, &QPushButton::clicked, [this] {
-		const auto config = get_user_config();
-		if (obs_frontend_streaming_active()) {
-			bool stop = true;
-			bool warnBeforeStreamStop = config_get_bool(config, "BasicWindow", "WarnBeforeStoppingStream");
-			if (warnBeforeStreamStop && isVisible()) {
-				auto button = QMessageBox::question(
-					this, QString::fromUtf8(obs_frontend_get_locale_string("ConfirmStop.Title")),
-					QString::fromUtf8(obs_frontend_get_locale_string("ConfirmStop.Text")),
-					QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-				if (button == QMessageBox::No) {
-					stop = false;
-				}
-			}
-			if (stop) {
-				obs_frontend_streaming_stop();
-				mainStreamButton->setChecked(false);
-			} else {
-				mainStreamButton->setChecked(true);
-			}
-		} else {
-			bool warnBeforeStreamStart = config_get_bool(config, "BasicWindow", "WarnBeforeStartingStream");
-			if (warnBeforeStreamStart && isVisible()) {
-				auto button = QMessageBox::question(
-					this, QString::fromUtf8(obs_frontend_get_locale_string("ConfirmStart.Title")),
-					QString::fromUtf8(obs_frontend_get_locale_string("ConfirmStart.Text")),
-					QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-				if (button == QMessageBox::No) {
-					mainStreamButton->setChecked(false);
-				} else {
-					obs_frontend_streaming_start();
-				}
-			} else {
-				obs_frontend_streaming_start();
-			}
-			mainStreamButton->setChecked(true);
+		const bool active = obs_frontend_streaming_active();
+		const bool toggle = ConfirmStream(!active);
+		if (toggle && active) {
+			obs_frontend_streaming_stop();
+		} else if (toggle) {
+			obs_frontend_streaming_start();
 		}
+		mainStreamButton->setChecked(active != toggle);
 		outputButtonStyle(mainStreamButton);
 	});
 	//streamButton->setSizePolicy(sp2);
@@ -336,7 +284,7 @@ MultistreamDock::MultistreamDock(QWidget *parent) : QFrame(parent)
 	configButton->setFlat(true);
 	configButton->setAutoDefault(false);
 	//configButton->setSizePolicy(sp2);
-	configButton->setToolTip(QString::fromUtf8(obs_module_text("AitumMultistreamSettings")));
+	configButton->setToolTip(QString::fromUtf8(obs_module_text("MultistreamSettings")));
 	QPushButton::connect(configButton, &QPushButton::clicked, [this] {
 		if (!configDialog) {
 			configDialog = new OBSBasicSettings((QMainWindow *)obs_frontend_get_main_window());
@@ -347,8 +295,6 @@ MultistreamDock::MultistreamDock(QWidget *parent) : QFrame(parent)
 		}
 		configDialog->LoadSettings(settings);
 		configDialog->LoadVerticalSettings(true);
-		configDialog->LoadOutputStats(&oldVideo);
-		configDialog->SetNewerVersion(newer_version_available);
 		configDialog->setResult(QDialog::Rejected);
 		if (configDialog->exec() == QDialog::Accepted) {
 			if (current_config) {
@@ -367,24 +313,7 @@ MultistreamDock::MultistreamDock(QWidget *parent) : QFrame(parent)
 	});
 
 	buttonRow->addWidget(configButton);
-
-	// Contribute Button
-	auto contributeButton = new QPushButton;
-	contributeButton->setMinimumHeight(30);
-	contributeButton->setIcon(ConfigUtils::generateEmojiQIcon("❤️"));
-	contributeButton->setToolTip(QString::fromUtf8(obs_module_text("AitumMultistreamDonate")));
-	QPushButton::connect(contributeButton, &QPushButton::clicked,
-			     [] { QDesktopServices::openUrl(QUrl("https://aitum.tv/contribute")); });
-	buttonRow->addWidget(contributeButton);
-
-	// Aitum Button
-	auto aitumButton = new QPushButton;
-	aitumButton->setMinimumHeight(30);
-	//aitumButton->setSizePolicy(sp2);
-	aitumButton->setIcon(QIcon(":/aitum/media/aitum.png"));
-	aitumButton->setToolTip(QString::fromUtf8("https://aitum.tv"));
-	QPushButton::connect(aitumButton, &QPushButton::clicked, [] { QDesktopServices::openUrl(QUrl("https://aitum.tv")); });
-	buttonRow->addWidget(aitumButton);
+	buttonRow->addStretch(1);
 
 	mainLayout->addLayout(buttonRow);
 
@@ -396,10 +325,9 @@ MultistreamDock::MultistreamDock(QWidget *parent) : QFrame(parent)
 			return;
 		}
 		if (obs_get_video() != mainVideo) {
-			oldVideo.push_back(mainVideo);
 			mainVideo = obs_get_video();
-			for (auto it = outputs.begin(); it != outputs.end(); it++) {
-				auto venc = obs_output_get_video_encoder(std::get<obs_output_t *>(*it));
+			for (auto &o : outputs) {
+				auto venc = obs_output_get_video_encoder(std::get<obs_output_t *>(o));
 				if (venc && !obs_encoder_active(venc)) {
 					obs_encoder_set_video(venc, mainVideo);
 				}
@@ -415,80 +343,41 @@ MultistreamDock::MultistreamDock(QWidget *parent) : QFrame(parent)
 				outputPlatformIconSize, outputPlatformIconSize));
 		}
 
-		int idx = 0;
-		while (auto item = mainCanvasOutputLayout->itemAt(idx++)) {
-			auto streamGroup = item->widget();
-			if (idx == 1) {
-				auto active = obs_frontend_streaming_active();
-				foreach(QObject * c, streamGroup->children())
-				{
-					std::string cn = c->metaObject()->className();
-					if (cn == "QPushButton") {
-						auto pb = (QPushButton *)c;
-						if (pb->isChecked() != active) {
-							pb->setChecked(active);
-							outputButtonStyle(pb);
-						}
-					}
-				}
-				continue;
-			}
-			std::string name = streamGroup->objectName().toUtf8().constData();
-			if (name.empty()) {
-				continue;
-			}
-			for (auto it = outputs.begin(); it != outputs.end(); it++) {
-				if (std::get<std::string>(*it) != name) {
-					continue;
-				}
-
-				auto active = obs_output_active(std::get<obs_output_t *>(*it));
-				foreach(QObject * c, streamGroup->children())
-				{
-					std::string cn = c->metaObject()->className();
-					if (cn == "QPushButton") {
-						auto pb = (QPushButton *)c;
-						if (pb->isChecked() != active) {
-							pb->setChecked(active);
-							outputButtonStyle(pb);
-						}
-					}
-				}
-			}
+		setButtonChecked(mainStreamButton, obs_frontend_streaming_active());
+		for (auto &o : outputs) {
+			setButtonChecked(std::get<QPointer<QPushButton>>(o), obs_output_active(std::get<obs_output_t *>(o)));
 		}
 		auto ph = obs_get_proc_handler();
-		struct calldata cd;
-		calldata_init(&cd);
-		idx = 0;
-		while (auto item = verticalCanvasOutputLayout->itemAt(idx++)) {
-			auto streamGroup = item->widget();
-			std::string name = streamGroup->objectName().toUtf8().constData();
-			if (name.empty()) {
+		for (int i = 0; i < verticalCanvasOutputLayout->count(); i++) {
+			auto streamGroup = verticalCanvasOutputLayout->itemAt(i)->widget();
+			if (!streamGroup || streamGroup->objectName().isEmpty()) {
 				continue;
 			}
-			obs_output_t *output = nullptr;
-			calldata_set_string(&cd, "name", name.c_str());
-			if (proc_handler_call(ph, "aitum_vertical_get_stream_output", &cd)) {
-				output = (obs_output_t *)calldata_ptr(&cd, "output");
-			}
-			bool active = obs_output_active(output);
-			obs_output_release(output);
-			foreach(QObject * c, streamGroup->children())
-			{
-				std::string cn = c->metaObject()->className();
-				if (cn == "QPushButton") {
-					auto pb = (QPushButton *)c;
-					if (pb->isChecked() != active) {
-						pb->setChecked(active);
-						outputButtonStyle(pb);
-					}
-				}
-			}
+			struct calldata cd;
+			calldata_init(&cd);
+			calldata_set_string(&cd, "name", streamGroup->objectName().toUtf8().constData());
+			proc_handler_call(ph, "vertical_get_stream_output", &cd);
+			OBSOutputAutoRelease output = (obs_output_t *)calldata_ptr(&cd, "output");
+			calldata_free(&cd);
+			setButtonChecked(streamGroup->findChild<QPushButton *>(), obs_output_active(output));
 		}
-		calldata_free(&cd);
 	});
 	videoCheckTimer.start(500);
 	LoadSettingsFile();
+}
+
+// Detaches an output from the dock, stops it and releases it together with its service
+void MultistreamDock::DestroyOutput(obs_output_t *output)
+{
+	signal_handler_t *signal = obs_output_get_signal_handler(output);
+	signal_handler_disconnect(signal, "start", stream_output_start, this);
+	signal_handler_disconnect(signal, "stop", stream_output_stop, this);
+	auto service = obs_output_get_service(output);
+	if (obs_output_active(output)) {
+		obs_output_force_stop(output);
+	}
+	obs_output_release(output);
+	obs_service_release(service);
 }
 
 MultistreamDock::~MultistreamDock()
@@ -501,19 +390,8 @@ MultistreamDock::~MultistreamDock()
 		vendor = nullptr;
 	}
 	videoCheckTimer.stop();
-	for (auto it = outputs.begin(); it != outputs.end(); it++) {
-		auto old = std::get<obs_output_t *>(*it);
-		signal_handler_t *signal = obs_output_get_signal_handler(old);
-		signal_handler_disconnect(signal, "start", stream_output_start, this);
-		signal_handler_disconnect(signal, "stop", stream_output_stop, this);
-		auto service = obs_output_get_service(old);
-		if (obs_output_active(old)) {
-			obs_output_force_stop(old);
-		}
-		if (!exiting) {
-			obs_output_release(old);
-		}
-		obs_service_release(service);
+	for (auto &o : outputs) {
+		DestroyOutput(std::get<obs_output_t *>(o));
 	}
 	outputs.clear();
 	obs_data_array_release(vertical_outputs);
@@ -526,12 +404,8 @@ void MultistreamDock::frontend_event(enum obs_frontend_event event, void *privat
 {
 	auto md = (MultistreamDock *)private_data;
 	if (event == OBS_FRONTEND_EVENT_FINISHED_LOADING) {
-		md->finished_loading = true;
 		md->LoadSettingsFile();
 		md->LoadVerticalOutputs(false);
-		if (!md->newer_version_available.isEmpty()) {
-			md->AskUpdate();
-		}
 	} else if (event == OBS_FRONTEND_EVENT_PROFILE_CHANGED) {
 		md->LoadSettingsFile();
 	} else if (event == OBS_FRONTEND_EVENT_PROFILE_CHANGING || event == OBS_FRONTEND_EVENT_PROFILE_RENAMED) {
@@ -550,6 +424,18 @@ void MultistreamDock::frontend_event(enum obs_frontend_event event, void *privat
 	}
 }
 
+// Reads the settings file; while there is none, the one of the plugin this one was forked from is read instead
+static obs_data_t *LoadConfigFile(const char *path)
+{
+	obs_data_t *config = obs_data_create_from_json_file_safe(path, "bak");
+	std::string legacy = path;
+	const auto pos = legacy.rfind("multistream");
+	if (!config && pos != std::string::npos) {
+		config = obs_data_create_from_json_file_safe(legacy.insert(pos, "aitum-").c_str(), "bak");
+	}
+	return config;
+}
+
 void MultistreamDock::LoadSettingsFile()
 {
 	char *profile = obs_frontend_get_current_profile();
@@ -560,28 +446,24 @@ void MultistreamDock::LoadSettingsFile()
 	const char *duplicate = nullptr;
 	auto profile_config = obs_frontend_get_profile_config();
 	if (profile_config) {
-		auto profile_name = config_get_string(profile_config, "AitumMultistream", "ProfileName");
+		auto profile_name = config_get_string(profile_config, "Multistream", "ProfileName");
 		if (current_config && profile_name && strcmp(obs_data_get_string(current_config, "name"), profile_name) == 0) {
 			char **profiles = obs_frontend_get_profiles();
-			size_t index = 0;
-			char *value = nullptr;
-			do {
-				value = profiles[index];
-				if (value && strcmp(value, profile_name) == 0) {
+			for (size_t i = 0; profiles && profiles[i]; i++) {
+				if (strcmp(profiles[i], profile_name) == 0) {
 					duplicate = profile_name;
 				}
-				index++;
-			} while (value);
+			}
 			bfree(profiles);
 			if (!duplicate) {
 				obs_data_set_string(current_config, "name", profile);
+				blog(LOG_INFO, "[Multistream] rename profile '%s' to '%s'", profile_name, profile);
 				bfree(profile);
-				blog(LOG_INFO, "[Aitum Multistream] rename profile '%s' to '%s'", profile_name, profile);
 				return;
 			}
 		}
 		if (!duplicate && (!profile_name || strcmp(profile_name, profile) != 0)) {
-			config_set_string(profile_config, "AitumMultistream", "ProfileName", profile);
+			config_set_string(profile_config, "Multistream", "ProfileName", profile);
 			config_save(profile_config);
 		}
 	}
@@ -593,15 +475,14 @@ void MultistreamDock::LoadSettingsFile()
 		bfree(profile);
 		return;
 	}
-	obs_data_t *config = obs_data_create_from_json_file_safe(path, "bak");
+	obs_data_t *config = LoadConfigFile(path);
 	bfree(path);
 	if (!config) {
 		config = obs_data_create();
-		blog(LOG_WARNING, "[Aitum Multistream] No configuration file loaded");
+		blog(LOG_WARNING, "[Multistream] No configuration file loaded");
 	} else {
-		blog(LOG_INFO, "[Aitum Multistream] Loaded configuration file");
+		blog(LOG_INFO, "[Multistream] Loaded configuration file");
 	}
-	partnerBlockTime = obs_data_get_int(config, "partner_block");
 
 	auto profiles = obs_data_get_array(config, "profiles");
 	auto pc = obs_data_array_count(profiles);
@@ -622,7 +503,7 @@ void MultistreamDock::LoadSettingsFile()
 			obs_data_release(t);
 			obs_data_set_string(pd, "name", profile);
 			obs_data_array_push_back(profiles, pd);
-			blog(LOG_INFO, "[Aitum Multistream] duplicate profile '%s' to '%s'", duplicate, profile);
+			blog(LOG_INFO, "[Multistream] duplicate profile '%s' to '%s'", duplicate, profile);
 			break;
 		}
 		obs_data_release(t);
@@ -634,7 +515,7 @@ void MultistreamDock::LoadSettingsFile()
 		current_config = obs_data_create();
 		obs_data_set_string(current_config, "name", profile);
 		bfree(profile);
-		blog(LOG_INFO, "[Aitum Multistream] profile not found");
+		blog(LOG_INFO, "[Multistream] profile not found");
 		LoadSettings();
 		return;
 	}
@@ -700,7 +581,7 @@ void MultistreamDock::LoadOutput(obs_data_t *output_data, bool vertical)
 				obs_data_release(ves);
 			}
 		}
-		std::get<QPushButton *>(*it) = streamButton;
+		std::get<QPointer<QPushButton>>(*it) = streamButton;
 	}
 	auto streamGroup = new QGroupBox;
 	streamGroup->setStyleSheet(outputGroupStyle);
@@ -726,93 +607,40 @@ void MultistreamDock::LoadOutput(obs_data_t *output_data, bool vertical)
 	streamButton->setChecked(false);
 	outputButtonStyle(streamButton);
 
-	if (vertical) {
-		std::string output_name = obs_data_get_string(output_data, "name");
-		connect(streamButton, &QPushButton::clicked, [this, streamButton, output_name] {
-			auto ph = obs_get_proc_handler();
+	connect(streamButton, &QPushButton::clicked, [this, streamButton, vertical, data = OBSData(output_data)] {
+		const bool start = streamButton->isChecked();
+		const char *output_name = obs_data_get_string(data, "name");
+		bool ok = ConfirmStream(start);
+		if (!ok) {
+		} else if (vertical) {
 			struct calldata cd;
 			calldata_init(&cd);
-			calldata_set_string(&cd, "name", output_name.c_str());
-			auto config = get_user_config();
-			if (streamButton->isChecked()) {
-				bool start = true;
-				bool warnBeforeStreamStart = config_get_bool(config, "BasicWindow", "WarnBeforeStartingStream");
-				if (warnBeforeStreamStart && isVisible()) {
-					auto button = QMessageBox::question(
-						this, QString::fromUtf8(obs_frontend_get_locale_string("ConfirmStart.Title")),
-						QString::fromUtf8(obs_frontend_get_locale_string("ConfirmStart.Text")),
-						QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-					if (button == QMessageBox::No) {
-						start = false;
-					}
-				}
-				if (!start || !proc_handler_call(ph, "aitum_vertical_start_stream_output", &cd)) {
-					streamButton->setChecked(false);
-				}
-			} else {
-				bool stop = true;
-				bool warnBeforeStreamStop = config_get_bool(config, "BasicWindow", "WarnBeforeStoppingStream");
-				if (warnBeforeStreamStop && isVisible()) {
-					auto button = QMessageBox::question(
-						this, QString::fromUtf8(obs_frontend_get_locale_string("ConfirmStop.Title")),
-						QString::fromUtf8(obs_frontend_get_locale_string("ConfirmStop.Text")),
-						QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-					if (button == QMessageBox::No) {
-						stop = false;
-					}
-				}
-				if (stop) {
-					proc_handler_call(ph, "aitum_vertical_stop_stream_output", &cd);
-				} else {
-					streamButton->setChecked(true);
-				}
-			}
+			calldata_set_string(&cd, "name", output_name);
+			ok = proc_handler_call(obs_get_proc_handler(),
+					       start ? "vertical_start_stream_output" : "vertical_stop_stream_output", &cd) ||
+			     !start;
 			calldata_free(&cd);
-
-			outputButtonStyle(streamButton);
-		});
-	} else {
-		connect(streamButton, &QPushButton::clicked, [this, streamButton, output_data] {
-			if (streamButton->isChecked()) {
-				blog(LOG_INFO, "[Aitum Multistream] start stream clicked '%s'",
-				     obs_data_get_string(output_data, "name"));
-				if (!StartOutput(output_data, streamButton)) {
-					streamButton->setChecked(false);
+		} else {
+			blog(LOG_INFO, "[Multistream] %s stream clicked '%s'", start ? "start" : "stop", output_name);
+			ok = !start || StartOutput(data, streamButton);
+			for (auto &o : outputs) {
+				if (start || std::get<std::string>(o) != output_name) {
+					continue;
 				}
-			} else {
-				bool stop = true;
-				bool warnBeforeStreamStop =
-					config_get_bool(get_user_config(), "BasicWindow", "WarnBeforeStoppingStream");
-				if (warnBeforeStreamStop && isVisible()) {
-					auto button = QMessageBox::question(
-						this, QString::fromUtf8(obs_frontend_get_locale_string("ConfirmStop.Title")),
-						QString::fromUtf8(obs_frontend_get_locale_string("ConfirmStop.Text")),
-						QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-					if (button == QMessageBox::No) {
-						stop = false;
-					}
-				}
-				if (stop) {
-					blog(LOG_INFO, "[Aitum Multistream] stop stream clicked '%s'",
-					     obs_data_get_string(output_data, "name"));
-					const char *name2 = obs_data_get_string(output_data, "name");
-					for (auto it = outputs.begin(); it != outputs.end(); it++) {
-						if (std::get<std::string>(*it) != name2) {
-							continue;
-						}
-
-						obs_queue_task(
-							OBS_TASK_GRAPHICS,
-							[](void *param) { obs_output_stop((obs_output_t *)param); },
-							std::get<obs_output *>(*it), false);
-					}
-				} else {
-					streamButton->setChecked(true);
-				}
+				obs_queue_task(
+					OBS_TASK_GRAPHICS,
+					[](void *param) {
+						obs_output_stop((obs_output_t *)param);
+						obs_output_release((obs_output_t *)param);
+					},
+					obs_output_get_ref(std::get<obs_output_t *>(o)), false);
 			}
-			outputButtonStyle(streamButton);
-		});
-	}
+		}
+		if (!ok) {
+			streamButton->setChecked(!start);
+		}
+		outputButtonStyle(streamButton);
+	});
 	//streamButton->setSizePolicy(sp2);
 	streamButton->setToolTip(QString::fromUtf8(obs_module_text("Stream")));
 	l2->addWidget(streamButton);
@@ -856,13 +684,12 @@ void MultistreamDock::SaveSettings()
 	if (!path) {
 		return;
 	}
-	obs_data_t *config = obs_data_create_from_json_file_safe(path, "bak");
+	obs_data_t *config = LoadConfigFile(path);
+	ensure_directory(path);
 	if (!config) {
-		ensure_directory(path);
 		config = obs_data_create();
-		blog(LOG_WARNING, "[Aitum Multistream] New configuration file");
+		blog(LOG_WARNING, "[Multistream] New configuration file");
 	}
-	obs_data_set_int(config, "partner_block", partnerBlockTime);
 	auto profiles = obs_data_get_array(config, "profiles");
 	if (!profiles) {
 		profiles = obs_data_array_create();
@@ -899,9 +726,9 @@ void MultistreamDock::SaveSettings()
 	obs_data_release(pd);
 
 	if (obs_data_save_json_safe(config, path, "tmp", "bak")) {
-		blog(LOG_INFO, "[Aitum Multistream] Saved settings");
+		blog(LOG_INFO, "[Multistream] Saved settings");
 	} else {
-		blog(LOG_ERROR, "[Aitum Multistream] Failed saving settings");
+		blog(LOG_ERROR, "[Multistream] Failed saving settings");
 	}
 	obs_data_release(config);
 	bfree(path);
@@ -913,138 +740,74 @@ bool MultistreamDock::StartOutput(obs_data_t *settings, QPushButton *streamButto
 		return false;
 	}
 
-	bool warnBeforeStreamStart = config_get_bool(get_user_config(), "BasicWindow", "WarnBeforeStartingStream");
-	if (warnBeforeStreamStart && isVisible()) {
-		auto button = QMessageBox::question(this, QString::fromUtf8(obs_frontend_get_locale_string("ConfirmStart.Title")),
-						    QString::fromUtf8(obs_frontend_get_locale_string("ConfirmStart.Text")),
-						    QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-		if (button == QMessageBox::No) {
-			return false;
-		}
-	}
-
 	const char *name = obs_data_get_string(settings, "name");
 	for (auto it = outputs.begin(); it != outputs.end(); it++) {
-		if (std::get<std::string>(*it) != name) {
-			continue;
+		if (std::get<std::string>(*it) == name) {
+			DestroyOutput(std::get<obs_output_t *>(*it));
+			outputs.erase(it);
+			break;
 		}
-		auto old = std::get<obs_output_t *>(*it);
-		signal_handler_t *signal = obs_output_get_signal_handler(old);
-		signal_handler_disconnect(signal, "start", stream_output_start, this);
-		signal_handler_disconnect(signal, "stop", stream_output_stop, this);
-		auto service = obs_output_get_service(old);
-		if (obs_output_active(old)) {
-			obs_output_force_stop(old);
-		}
-		obs_output_release(old);
-		obs_service_release(service);
-		outputs.erase(it);
-		break;
 	}
+	const bool advanced = obs_data_get_bool(settings, "advanced");
+	const char *venc_name = advanced ? obs_data_get_string(settings, "video_encoder") : "";
+	const char *aenc_name = advanced ? obs_data_get_string(settings, "audio_encoder") : "";
 	obs_encoder_t *venc = nullptr;
 	obs_encoder_t *aenc = nullptr;
-	auto advanced = obs_data_get_bool(settings, "advanced");
-	if (advanced) {
-		auto venc_name = obs_data_get_string(settings, "video_encoder");
-		if (!venc_name || venc_name[0] == '\0') {
-			//use main encoder
-			auto main_output = obs_frontend_get_streaming_output();
-			if (!obs_output_active(main_output)) {
-				obs_output_release(main_output);
-				blog(LOG_WARNING, "[Aitum Multistream] failed to start stream '%s' because main was not started",
-				     obs_data_get_string(settings, "name"));
-				QMessageBox::warning(this, QString::fromUtf8(obs_module_text("MainOutputNotActive")),
-						     QString::fromUtf8(obs_module_text("MainOutputNotActive")));
-				return false;
-			}
-			auto vei = (int)obs_data_get_int(settings, "video_encoder_index");
-			venc = obs_output_get_video_encoder2(main_output, vei);
-			obs_output_release(main_output);
-			if (!venc) {
-				blog(LOG_WARNING,
-				     "[Aitum Multistream] failed to start stream '%s' because encoder index %d was not found",
-				     obs_data_get_string(settings, "name"), vei);
-				QMessageBox::warning(this, QString::fromUtf8(obs_module_text("MainOutputEncoderIndexNotFound")),
-						     QString::fromUtf8(obs_module_text("MainOutputEncoderIndexNotFound")));
-				return false;
-			}
+	if (!venc_name[0] || !aenc_name[0]) {
+		// share the encoders of the main stream
+		const char *error = nullptr;
+		OBSOutputAutoRelease main_output = obs_frontend_get_streaming_output();
+		if (!obs_output_active(main_output)) {
+			error = "MainOutputNotActive";
 		} else {
-			obs_data_t *s = nullptr;
-			auto ves = obs_data_get_obj(settings, "video_encoder_settings");
-			if (ves) {
-				s = obs_data_create();
-				obs_data_apply(s, ves);
-				obs_data_release(ves);
+			if (!venc_name[0]) {
+				venc = obs_output_get_video_encoder2(
+					main_output, advanced ? obs_data_get_int(settings, "video_encoder_index") : 0);
 			}
-			std::string video_encoder_name = "aitum_multi_video_encoder_";
-			video_encoder_name += name;
-			venc = obs_video_encoder_create(venc_name, video_encoder_name.c_str(), s, nullptr);
-			obs_data_release(s);
-			obs_encoder_set_video(venc, obs_get_video());
-			auto divisor = obs_data_get_int(settings, "frame_rate_divisor");
-			if (divisor > 1) {
-				obs_encoder_set_frame_rate_divisor(venc, (uint32_t)divisor);
+			if (!aenc_name[0]) {
+				aenc = obs_output_get_audio_encoder(
+					main_output, advanced ? obs_data_get_int(settings, "audio_encoder_index") : 0);
 			}
-
-			bool scale = obs_data_get_bool(settings, "scale");
-			if (scale) {
-				obs_encoder_set_scaled_size(venc, (uint32_t)obs_data_get_int(settings, "width"),
-							    (uint32_t)obs_data_get_int(settings, "height"));
-				obs_encoder_set_gpu_scale_type(venc, (obs_scale_type)obs_data_get_int(settings, "scale_type"));
+			if ((!venc_name[0] && !venc) || (!aenc_name[0] && !aenc)) {
+				error = "MainOutputEncoderIndexNotFound";
 			}
 		}
-		auto aenc_name = obs_data_get_string(settings, "audio_encoder");
-		if (!aenc_name || aenc_name[0] == '\0') {
-			//use main encoder
-			auto main_output = obs_frontend_get_streaming_output();
-			if (!obs_output_active(main_output)) {
-				obs_output_release(main_output);
-				blog(LOG_WARNING, "[Aitum Multistream] failed to start stream '%s' because main was not started",
-				     obs_data_get_string(settings, "name"));
-				QMessageBox::warning(this, QString::fromUtf8(obs_module_text("MainOutputNotActive")),
-						     QString::fromUtf8(obs_module_text("MainOutputNotActive")));
-				return false;
-			}
-			auto aei = (int)obs_data_get_int(settings, "audio_encoder_index");
-			aenc = obs_output_get_audio_encoder(main_output, aei);
-			obs_output_release(main_output);
-			if (!aenc) {
-				blog(LOG_WARNING,
-				     "[Aitum Multistream] failed to start stream '%s' because encoder index %d was not found",
-				     obs_data_get_string(settings, "name"), aei);
-				QMessageBox::warning(this, QString::fromUtf8(obs_module_text("MainOutputEncoderIndexNotFound")),
-						     QString::fromUtf8(obs_module_text("MainOutputEncoderIndexNotFound")));
-				return false;
-			}
-		} else {
-			obs_data_t *s = nullptr;
-			auto aes = obs_data_get_obj(settings, "audio_encoder_settings");
-			if (aes) {
-				s = obs_data_create();
-				obs_data_apply(s, aes);
-				obs_data_release(aes);
-			}
-			std::string audio_encoder_name = "aitum_multi_audio_encoder_";
-			audio_encoder_name += name;
-			aenc = obs_audio_encoder_create(aenc_name, audio_encoder_name.c_str(), s,
-							obs_data_get_int(settings, "audio_track"), nullptr);
-			obs_data_release(s);
-			obs_encoder_set_audio(aenc, obs_get_audio());
-		}
-	} else {
-		auto main_output = obs_frontend_get_streaming_output();
-		venc = main_output ? obs_output_get_video_encoder(main_output) : nullptr;
-		if (!venc || !obs_output_active(main_output)) {
-			obs_output_release(main_output);
-			blog(LOG_WARNING, "[Aitum Multistream] failed to start stream '%s' because main was not started",
-			     obs_data_get_string(settings, "name"));
-			QMessageBox::warning(this, QString::fromUtf8(obs_module_text("MainOutputNotActive")),
-					     QString::fromUtf8(obs_module_text("MainOutputNotActive")));
+		if (error) {
+			blog(LOG_WARNING, "[Multistream] failed to start stream '%s': %s", name, error);
+			QMessageBox::warning(this, QString::fromUtf8(obs_module_text(error)),
+					     QString::fromUtf8(obs_module_text(error)));
 			return false;
 		}
-
-		aenc = obs_output_get_audio_encoder(main_output, 0);
-		obs_output_release(main_output);
+	}
+	// encoders created here are owned by the output, which takes its own reference
+	OBSEncoderAutoRelease own_venc;
+	OBSEncoderAutoRelease own_aenc;
+	if (venc_name[0]) {
+		OBSDataAutoRelease s = obs_data_create();
+		OBSDataAutoRelease ves = obs_data_get_obj(settings, "video_encoder_settings");
+		obs_data_apply(s, ves);
+		own_venc =
+			obs_video_encoder_create(venc_name, (std::string("multistream_video_encoder_") + name).c_str(), s, nullptr);
+		venc = own_venc;
+		obs_encoder_set_video(venc, obs_get_video());
+		auto divisor = obs_data_get_int(settings, "frame_rate_divisor");
+		if (divisor > 1) {
+			obs_encoder_set_frame_rate_divisor(venc, (uint32_t)divisor);
+		}
+		if (obs_data_get_bool(settings, "scale")) {
+			obs_encoder_set_scaled_size(venc, (uint32_t)obs_data_get_int(settings, "width"),
+						    (uint32_t)obs_data_get_int(settings, "height"));
+			obs_encoder_set_gpu_scale_type(venc, (obs_scale_type)obs_data_get_int(settings, "scale_type"));
+		}
+	}
+	if (aenc_name[0]) {
+		OBSDataAutoRelease s = obs_data_create();
+		OBSDataAutoRelease aes = obs_data_get_obj(settings, "audio_encoder_settings");
+		obs_data_apply(s, aes);
+		own_aenc = obs_audio_encoder_create(aenc_name, (std::string("multistream_audio_encoder_") + name).c_str(), s,
+						    obs_data_get_int(settings, "audio_track"), nullptr);
+		aenc = own_aenc;
+		obs_encoder_set_audio(aenc, obs_get_audio());
 	}
 	if (!aenc || !venc) {
 		return false;
@@ -1074,7 +837,7 @@ bool MultistreamDock::StartOutput(obs_data_t *settings, QPushButton *streamButto
 	//use_auth
 	//username
 	//password
-	std::string service_name = "aitum_multi_service_";
+	std::string service_name = "multistream_service_";
 	service_name += name;
 	auto service = obs_service_create(whip ? "whip_custom" : "rtmp_custom", service_name.c_str(), s, nullptr);
 	obs_data_release(s);
@@ -1088,7 +851,7 @@ bool MultistreamDock::StartOutput(obs_data_t *settings, QPushButton *streamButto
 			type = "ffmpeg_mpegts_muxer";
 		}
 	}
-	std::string output_name = "aitum_multi_output_";
+	std::string output_name = "multistream_output_";
 	output_name += name;
 	auto output = obs_output_create(type, output_name.c_str(), nullptr, nullptr);
 	obs_output_set_service(output, service);
@@ -1108,175 +871,66 @@ bool MultistreamDock::StartOutput(obs_data_t *settings, QPushButton *streamButto
 	}
 
 	signal_handler_t *signal = obs_output_get_signal_handler(output);
-	signal_handler_disconnect(signal, "start", stream_output_start, this);
-	signal_handler_disconnect(signal, "stop", stream_output_stop, this);
 	signal_handler_connect(signal, "start", stream_output_start, this);
 	signal_handler_connect(signal, "stop", stream_output_stop, this);
-
-	//for (size_t i = 0; i < MAX_OUTPUT_VIDEO_ENCODERS; i++) {
-	//auto venc = obs_output_get_video_encoder2(main_output, 0);
-	//for (size_t i = 0; i < MAX_OUTPUT_AUDIO_ENCODERS; i++) {
-	//obs_output_get_audio_encoder(main_output, 0);
 
 	obs_output_set_video_encoder(output, venc);
 	obs_output_set_audio_encoder(output, aenc, 0);
 
-	obs_output_start(output);
+	if (!obs_output_start(output)) {
+		const char *error = obs_output_get_last_error(output);
+		if (!error || !error[0]) {
+			error = obs_frontend_get_locale_string("Output.StartStreamFailed");
+		}
+		blog(LOG_WARNING, "[Multistream] failed to start stream '%s': %s", name, error);
+		QMessageBox::warning(this, QString::fromUtf8(name), QString::fromUtf8(error));
+		DestroyOutput(output);
+		return false;
+	}
 
-	outputs.push_back({obs_data_get_string(settings, "name"), output, streamButton});
+	outputs.push_back({name, output, streamButton});
 
 	return true;
 }
 
-void MultistreamDock::stream_output_start(void *data, calldata_t *calldata)
+// Output signals arrive on output threads, the outputs and their buttons belong to the UI thread
+void MultistreamDock::OutputSignal(void *data, calldata_t *calldata, bool started)
 {
 	auto md = (MultistreamDock *)data;
 	auto output = (obs_output_t *)calldata_ptr(calldata, "output");
-	if (md->vendor) {
-		auto d = obs_data_create();
-		auto name = obs_output_get_name(output);
-		if (name) {
-			obs_data_set_string(d, "name", name);
-		}
-		obs_websocket_vendor_emit_event(md->vendor, "output_started", d);
-		obs_data_release(d);
-	}
-	for (auto it = md->outputs.begin(); it != md->outputs.end(); it++) {
-		if (std::get<obs_output_t *>(*it) != output) {
-			continue;
-		}
-		auto button = std::get<QPushButton *>(*it);
-		if (!button->isChecked()) {
-			QMetaObject::invokeMethod(
-				button,
-				[button, md] {
-					button->setChecked(true);
-					md->outputButtonStyle(button);
-				},
-				Qt::QueuedConnection);
-		}
-	}
+	QMetaObject::invokeMethod(
+		md, [md, output, started, ref = OBSOutput(output)] { md->OutputStateChanged(output, started); },
+		Qt::QueuedConnection);
+}
+
+void MultistreamDock::stream_output_start(void *data, calldata_t *calldata)
+{
+	OutputSignal(data, calldata, true);
 }
 
 void MultistreamDock::stream_output_stop(void *data, calldata_t *calldata)
 {
-	auto md = (MultistreamDock *)data;
-	auto output = (obs_output_t *)calldata_ptr(calldata, "output");
-	if (md->vendor) {
-		auto d = obs_data_create();
-		auto name = obs_output_get_name(output);
-		if (name) {
-			obs_data_set_string(d, "name", name);
-		}
-		obs_websocket_vendor_emit_event(md->vendor, "output_stopped", d);
-		obs_data_release(d);
-	}
-	for (auto it = md->outputs.begin(); it != md->outputs.end(); it++) {
+	OutputSignal(data, calldata, false);
+}
+
+void MultistreamDock::OutputStateChanged(obs_output_t *output, bool started)
+{
+	for (auto it = outputs.begin(); it != outputs.end(); it++) {
 		if (std::get<obs_output_t *>(*it) != output) {
 			continue;
 		}
-		auto button = std::get<QPushButton *>(*it);
-		if (button->isChecked()) {
-			QMetaObject::invokeMethod(
-				button,
-				[button, md] {
-					button->setChecked(false);
-					md->outputButtonStyle(button);
-				},
-				Qt::QueuedConnection);
+		if (vendor) {
+			OBSDataAutoRelease d = obs_data_create();
+			obs_data_set_string(d, "name", std::get<std::string>(*it).c_str());
+			obs_websocket_vendor_emit_event(vendor, started ? "output_started" : "output_stopped", d);
 		}
-		if (!md->exiting) {
-			QMetaObject::invokeMethod(button, [output] { obs_output_release(output); }, Qt::QueuedConnection);
+		setButtonChecked(std::get<QPointer<QPushButton>>(*it), started);
+		if (!started) {
+			DestroyOutput(output);
+			outputs.erase(it);
 		}
-		md->outputs.erase(it);
-		break;
-	}
-	//const char *last_error = (const char *)calldata_ptr(calldata, "last_error");
-}
-
-void MultistreamDock::ApiInfo(QString info)
-{
-	auto d = obs_data_create_from_json(info.toUtf8().constData());
-	if (!d) {
 		return;
 	}
-	auto data_obj = obs_data_get_obj(d, "data");
-	obs_data_release(d);
-	if (!data_obj) {
-		return;
-	}
-	auto version = obs_data_get_string(data_obj, "version");
-	int major;
-	int minor;
-	int patch;
-	if (sscanf(version, "%d.%d.%d", &major, &minor, &patch) == 3) {
-		auto sv = MAKE_SEMANTIC_VERSION(major, minor, patch);
-		if (sv > MAKE_SEMANTIC_VERSION(PROJECT_VERSION_MAJOR, PROJECT_VERSION_MINOR, PROJECT_VERSION_PATCH)) {
-			newer_version_available = QString::fromUtf8(version);
-			configButton->setStyleSheet(QString::fromUtf8("background: rgb(192,128,0);"));
-			if (finished_loading) {
-				AskUpdate();
-			}
-		}
-	}
-	time_t current_time = time(nullptr);
-	if (current_time < partnerBlockTime || current_time - partnerBlockTime > 1209600) {
-		obs_data_array_t *blocks = obs_data_get_array(data_obj, "partnerBlocks");
-		size_t count = obs_data_array_count(blocks);
-		size_t added_count = 0;
-		for (size_t i = count; i > 0; i--) {
-			obs_data_t *block = obs_data_array_item(blocks, i - 1);
-			auto block_type = obs_data_get_string(block, "type");
-			QBoxLayout *layout = nullptr;
-			if (strcmp(block_type, "LINK") == 0) {
-				auto button = new QPushButton(QString::fromUtf8(obs_data_get_string(block, "label")));
-				button->setStyleSheet(QString::fromUtf8(obs_data_get_string(block, "qss")));
-				auto url = QString::fromUtf8(obs_data_get_string(block, "data"));
-				connect(button, &QPushButton::clicked, [url] { QDesktopServices::openUrl(QUrl(url)); });
-				auto buttonRow = new QHBoxLayout;
-				buttonRow->setContentsMargins(8, 0, 8, 0);
-				buttonRow->setSpacing(8);
-				buttonRow->addWidget(button);
-				layout = buttonRow;
-			} else if (strcmp(block_type, "IMAGE") == 0) {
-				auto image_data = QString::fromUtf8(obs_data_get_string(block, "data"));
-				if (image_data.startsWith("data:image/")) {
-					auto pos = image_data.indexOf(";");
-					auto format = image_data.mid(11, pos - 11);
-					QImage image;
-					if (image.loadFromData(QByteArray::fromBase64(image_data.mid(pos + 7).toUtf8().constData()),
-							       format.toUtf8().constData())) {
-						auto label = new AspectRatioPixmapLabel;
-						label->setPixmap(QPixmap::fromImage(image));
-						label->setAlignment(Qt::AlignCenter);
-						label->setStyleSheet(QString::fromUtf8(obs_data_get_string(block, "qss")));
-						auto labelRow = new QHBoxLayout;
-						labelRow->addWidget(label, 1, Qt::AlignCenter);
-						layout = labelRow;
-					}
-				}
-			}
-			if (layout) {
-				added_count++;
-				if (i == 1) {
-					auto closeButton = new QPushButton("🞫");
-					connect(closeButton, &QPushButton::clicked, [this, added_count] {
-						for (size_t j = 0; j < added_count; j++) {
-							auto item = mainLayout->takeAt(1);
-							RemoveLayoutItem(item);
-						}
-						partnerBlockTime = time(nullptr);
-						SaveSettings();
-					});
-					layout->addWidget(closeButton);
-				}
-				mainLayout->insertLayout(1, layout, 0);
-			}
-			obs_data_release(block);
-		}
-		obs_data_array_release(blocks);
-	}
-	obs_data_release(data_obj);
 }
 
 void MultistreamDock::LoadVerticalOutputs(bool firstLoad)
@@ -1284,7 +938,7 @@ void MultistreamDock::LoadVerticalOutputs(bool firstLoad)
 	auto ph = obs_get_proc_handler();
 	struct calldata cd;
 	calldata_init(&cd);
-	if (!proc_handler_call(ph, "aitum_vertical_get_stream_settings", &cd)) {
+	if (!proc_handler_call(ph, "vertical_get_stream_settings", &cd)) {
 		if (firstLoad) {                                         // only display warning on first load
 			showVerticalWarning(verticalCanvasOutputLayout); // show warning
 		}
@@ -1355,68 +1009,14 @@ void MultistreamDock::storeMainStreamEncoders()
 	obs_output_release(output);
 }
 
-void MultistreamDock::AskUpdate()
-{
-	auto parts = newer_version_available.split(".");
-	if (parts.count() < 3) {
-		return;
-	}
-	int major = parts.value(0).toInt();
-	int minor = parts.value(1).toInt();
-	int patch = parts.value(2).toInt();
-	auto sv = MAKE_SEMANTIC_VERSION(major, minor, patch);
-
-	char *path = obs_module_config_path("config.json");
-	if (!path) {
-		return;
-	}
-
-	obs_data_t *config = obs_data_create_from_json_file_safe(path, "bak");
-
-	auto skip_version = config ? obs_data_get_int(config, "skip_version") : 0;
-	if (sv == skip_version) {
-		obs_data_release(config);
-		bfree(path);
-		return;
-	}
-
-	auto main_window = static_cast<QMainWindow *>(obs_frontend_get_main_window());
-
-	QMessageBox mb(QMessageBox::Question, QString::fromUtf8(obs_frontend_get_locale_string("Updater.Title")),
-		       QString::fromUtf8(obs_frontend_get_locale_string("Updater.Text")) + " " +
-			       QString::fromUtf8(obs_module_text("AitumMultistream")) + " " + newer_version_available,
-		       QMessageBox::StandardButtons(), main_window);
-	auto update = mb.addButton(QString::fromUtf8(obs_frontend_get_locale_string("Updater.UpdateNow")), QMessageBox::YesRole);
-	auto remind =
-		mb.addButton(QString::fromUtf8(obs_frontend_get_locale_string("Updater.RemindMeLater")), QMessageBox::RejectRole);
-	auto skip = mb.addButton(QString::fromUtf8(obs_frontend_get_locale_string("Updater.Skip")), QMessageBox::NoRole);
-	mb.setDefaultButton(remind);
-	mb.exec();
-	if (mb.clickedButton() == update) {
-		QDesktopServices::openUrl(QUrl(QString::fromUtf8("https://aitum.tv/download/multi")));
-	} else if (mb.clickedButton() == skip) {
-		if (!config) {
-			config = obs_data_create();
-		}
-		obs_data_set_int(config, "skip_version", sv);
-		if (obs_data_save_json_safe(config, path, "tmp", "bak")) {
-			blog(LOG_INFO, "[Aitum Multistream] Saved settings");
-		} else {
-			blog(LOG_ERROR, "[Aitum Multistream] Failed saving settings");
-		}
-	}
-	obs_data_release(config);
-	bfree(path);
-}
-
 void MultistreamDock::LoadWebsocket()
 {
 	if (vendor) {
 		return;
 	}
-	vendor = obs_websocket_register_vendor("aitum-multistream");
+	vendor = obs_websocket_register_vendor("multistream");
 	if (!vendor) {
-		blog(LOG_ERROR, "[Aitum Multistream] Failed to register websocket vendor");
+		blog(LOG_ERROR, "[Multistream] Failed to register websocket vendor");
 		return;
 	}
 	obs_websocket_vendor_register_request(vendor, "version", vendor_request_version, this);
@@ -1469,154 +1069,40 @@ void MultistreamDock::vendor_request_get_outputs(obs_data_t *request_data, obs_d
 	obs_data_set_bool(response_data, "success", true);
 }
 
-void MultistreamDock::vendor_request_start_output(obs_data_t *request_data, obs_data_t *response_data, void *self)
+static void vendor_request_set_output(obs_data_t *request_data, obs_data_t *response_data, MultistreamDock *md, bool start)
 {
-	auto md = (MultistreamDock *)self;
-	auto name = obs_data_get_string(request_data, "name");
-	if (!name || !strlen(name)) {
+	auto name = QString::fromUtf8(obs_data_get_string(request_data, "name"));
+	if (name.isEmpty()) {
 		obs_data_set_bool(response_data, "success", false);
 		obs_data_set_string(response_data, "error", "Missing name");
 		return;
 	}
-	auto success = false;
-	auto sb = &success;
+	bool success = false;
 	QMetaObject::invokeMethod(
 		md,
-		[md, sb, name] {
-			for (int i = 1; i < md->mainCanvasOutputLayout->count(); i++) {
-				auto item = md->mainCanvasOutputLayout->itemAt(i);
-				auto w = item->widget();
-				if (!w) {
-					continue;
+		[md, &success, &name, start] {
+			for (auto w : md->findChildren<QGroupBox *>(name)) {
+				auto button = w->findChild<QPushButton *>(QStringLiteral("canvasStream"));
+				if (button && button->isChecked() != start) {
+					QMetaObject::invokeMethod(button, [button] { button->click(); }, Qt::QueuedConnection);
 				}
-				auto oName = w->objectName().toStdString();
-				if (oName == name) {
-					auto button = w->findChild<QPushButton *>(QStringLiteral("canvasStream"));
-					if (button && !button->isChecked()) {
-						QMetaObject::invokeMethod(
-							button, [button] { button->click(); }, Qt::QueuedConnection);
-					}
-					*sb = true;
-					return;
-				}
-			}
-			for (int i = 0; i < md->verticalCanvasOutputLayout->count(); i++) {
-				auto item = md->verticalCanvasOutputLayout->itemAt(i);
-				auto w = item->widget();
-				if (!w) {
-					continue;
-				}
-				auto oName = w->objectName().toStdString();
-				if (oName == name) {
-					auto button = w->findChild<QPushButton *>(QStringLiteral("canvasStream"));
-					if (button && !button->isChecked()) {
-						QMetaObject::invokeMethod(
-							button, [button] { button->click(); }, Qt::QueuedConnection);
-					}
-					*sb = true;
-					return;
-				}
+				success = true;
+				return;
 			}
 		},
 		Qt::BlockingQueuedConnection);
-	if (success) {
-		obs_data_set_bool(response_data, "success", true);
-	} else {
+	obs_data_set_bool(response_data, "success", success);
+	if (!success) {
 		obs_data_set_string(response_data, "error", "Output not found");
-		obs_data_set_bool(response_data, "success", false);
 	}
+}
+
+void MultistreamDock::vendor_request_start_output(obs_data_t *request_data, obs_data_t *response_data, void *self)
+{
+	vendor_request_set_output(request_data, response_data, (MultistreamDock *)self, true);
 }
 
 void MultistreamDock::vendor_request_stop_output(obs_data_t *request_data, obs_data_t *response_data, void *self)
 {
-	auto md = (MultistreamDock *)self;
-	auto name = obs_data_get_string(request_data, "name");
-	if (!name || !strlen(name)) {
-		obs_data_set_bool(response_data, "success", false);
-		obs_data_set_string(response_data, "error", "Missing name");
-		return;
-	}
-	auto success = false;
-	auto sb = &success;
-	QMetaObject::invokeMethod(
-		md,
-		[md, sb, name] {
-			for (int i = 1; i < md->mainCanvasOutputLayout->count(); i++) {
-				auto item = md->mainCanvasOutputLayout->itemAt(i);
-				auto w = item->widget();
-				if (!w) {
-					continue;
-				}
-				auto oName = w->objectName().toStdString();
-				if (oName == name) {
-					auto button = w->findChild<QPushButton *>(QStringLiteral("canvasStream"));
-					if (button && button->isChecked()) {
-						QMetaObject::invokeMethod(
-							button, [button] { button->click(); }, Qt::QueuedConnection);
-					}
-					*sb = true;
-					return;
-				}
-			}
-			for (int i = 0; i < md->verticalCanvasOutputLayout->count(); i++) {
-				auto item = md->verticalCanvasOutputLayout->itemAt(i);
-				auto w = item->widget();
-				if (!w) {
-					continue;
-				}
-				auto oName = w->objectName().toStdString();
-				if (oName == name) {
-					auto button = w->findChild<QPushButton *>(QStringLiteral("canvasStream"));
-					if (button && button->isChecked()) {
-						QMetaObject::invokeMethod(
-							button, [button] { button->click(); }, Qt::QueuedConnection);
-					}
-					*sb = true;
-					return;
-				}
-			}
-		},
-		Qt::BlockingQueuedConnection);
-	if (success) {
-		obs_data_set_bool(response_data, "success", true);
-	} else {
-		obs_data_set_string(response_data, "error", "Output not found");
-		obs_data_set_bool(response_data, "success", false);
-	}
-}
-
-AspectRatioPixmapLabel::AspectRatioPixmapLabel(QWidget *parent) : QLabel(parent)
-{
-	setMinimumSize(1, 1);
-	setScaledContents(false);
-}
-
-void AspectRatioPixmapLabel::setPixmap(const QPixmap &p)
-{
-	pix = p;
-	QLabel::setPixmap(scaledPixmap());
-}
-
-int AspectRatioPixmapLabel::heightForWidth(int width) const
-{
-	return pix.isNull() ? height() : (pix.height() * width) / pix.width();
-}
-
-QSize AspectRatioPixmapLabel::sizeHint() const
-{
-	int w = width();
-	return QSize(w, heightForWidth(w));
-}
-
-QPixmap AspectRatioPixmapLabel::scaledPixmap() const
-{
-	return pix.scaled(size(), Qt::KeepAspectRatio, Qt::SmoothTransformation);
-}
-
-void AspectRatioPixmapLabel::resizeEvent(QResizeEvent *e)
-{
-	UNUSED_PARAMETER(e);
-	if (!pix.isNull()) {
-		QLabel::setPixmap(scaledPixmap());
-	}
+	vendor_request_set_output(request_data, response_data, (MultistreamDock *)self, false);
 }

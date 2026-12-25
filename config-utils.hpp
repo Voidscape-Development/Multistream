@@ -14,13 +14,15 @@
 class ConfigUtils {
 public:
 	// UI generation
-	static QPushButton *generateButton(QString buttonText);
 	static QGroupBox *generateSettingsGroupBox(QString headingText);
 	static QToolButton *generateMenuButton(QString title, QIcon icon);
-	
-	static QIcon generateEmojiQIcon(QString emoji);
 
-	static void updateButtonStyles(QPushButton *defaultButton, QPushButton *customButton, int activeIndex);
-
-	static QIcon getPlatformIconFromEndpoint(QString endpoint);
+	// Streaming platforms, numbered as their pages in the output wizard
+	enum Platform { Kick = 1, YouTube, Twitter, Unknown, Twitch, Vimeo, TikTok, Facebook };
+	static Platform getPlatformFromEndpoint(const QString &endpoint);
+	static QIcon getPlatformIcon(Platform platform);
+	static QIcon getPlatformIconFromEndpoint(const QString &endpoint)
+	{
+		return getPlatformIcon(getPlatformFromEndpoint(endpoint));
+	}
 };
