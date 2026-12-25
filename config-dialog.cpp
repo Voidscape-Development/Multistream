@@ -920,9 +920,11 @@ void OBSBasicSettings::LoadVerticalSettings(bool load)
 		auto ph = obs_get_proc_handler();
 		struct calldata cd;
 		calldata_init(&cd);
-		if (!proc_handler_call(ph, "vertical_get_stream_settings", &cd)) {
-			// Disable button if we don't have vertical
-			verticalAddButton->setEnabled(false);
+		const bool hasVertical = proc_handler_call(ph, "vertical_get_stream_settings", &cd);
+		// Only show the vertical canvas options when Vertical is installed
+		listWidget->item(2)->setHidden(!hasVertical);
+		generalVerticalButton->setVisible(hasVertical);
+		if (!hasVertical) {
 			calldata_free(&cd);
 			return;
 		}

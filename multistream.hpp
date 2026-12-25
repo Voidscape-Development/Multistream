@@ -73,6 +73,6 @@ private:
 public:
 	MultistreamDock(QWidget *parent = nullptr);
 	~MultistreamDock();
-	void LoadVerticalOutputs(bool firstLoad = true);
+	void LoadVerticalOutputs();
 	void LoadWebsocket();
 };
