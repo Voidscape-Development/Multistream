@@ -9,7 +9,9 @@
 #include <QAbstractButton>
 #include <QComboBox>
 #include <QDialog>
+#include <QFileDialog>
 #include <QFormLayout>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -33,6 +35,8 @@ void OutputDialog::validateOutputs(QPushButton *confirmButton)
 
 	if (outputName.isEmpty() || otherNames.contains(outputName)) {
 		confirmButton->setEnabled(false);
+	} else if (record) { // without a folder it follows the recording path of OBS
+		confirmButton->setEnabled(true);
 	} else if (outputServer.isEmpty()) {
 		confirmButton->setEnabled(false);
 	} else if (outputKey.isEmpty() && !outputServer.contains("whip", Qt::CaseInsensitive) &&
@@ -270,26 +274,34 @@ QToolButton *OutputDialog::selectionButton(std::string title, int platform)
 	return button;
 }
 
-OutputDialog::OutputDialog(QDialog *parent, QStringList _otherNames)
-	: OutputDialog(parent, QString(), QString(), QString(), _otherNames, false)
+void OutputDialog::apply(obs_data_t *output)
 {
+	obs_data_set_string(output, "name", outputName.toUtf8().constData());
+	if (record) {
+		obs_data_set_string(output, "type", "record");
+	}
+	obs_data_set_string(output, record ? "path" : "stream_server", outputServer.toUtf8().constData());
+	obs_data_set_string(output, record ? "format" : "stream_key", outputKey.toUtf8().constData());
 }
 
-OutputDialog::OutputDialog(QDialog *parent, QString name, QString server, QString key, QStringList _otherNames, bool edit)
+OutputDialog::OutputDialog(QDialog *parent, QStringList _otherNames, bool _allowRecord, obs_data_t *output)
 	: QDialog(parent),
 	  otherNames(_otherNames),
-	  outputName(name),
-	  outputServer(server),
-	  outputKey(key)
+	  allowRecord(_allowRecord),
+	  record(ConfigUtils::isRecord(output)),
+	  outputName(QString::fromUtf8(obs_data_get_string(output, "name"))),
+	  outputServer(QString::fromUtf8(obs_data_get_string(output, record ? "path" : "stream_server"))),
+	  outputKey(QString::fromUtf8(obs_data_get_string(output, record ? "format" : "stream_key")))
 {
+	const bool edit = output != nullptr;
 	setModal(true);
 	setContentsMargins(0, 0, 0, 0);
 	setFixedSize(650, 400);
 
 	auto layout = new QVBoxLayout;
 	if (edit) {
-		// Show the page of the platform the server url belongs to
-		layout->addWidget(WizardInfoPage(ConfigUtils::getPlatformFromEndpoint(outputServer), true));
+		// Show the page of the platform the output belongs to
+		layout->addWidget(WizardInfoPage(ConfigUtils::getPlatform(output), true));
 	} else {
 		stackedWidget = new QStackedWidget;
 		stackedWidget->setStyleSheet("padding: 0px; margin: 0px;");
@@ -317,35 +329,25 @@ QWidget *OutputDialog::WizardServicePage()
 	description->setStyleSheet("margin-bottom: 20px;");
 	pageLayout->addWidget(description);
 
-	// layout for service selection
-	auto selectionLayout = new QVBoxLayout;
+	// service selection, five to a row
+	auto selectionLayout = new QGridLayout;
 	selectionLayout->setAlignment(Qt::AlignCenter);
 
-	auto spacerTest = new QSpacerItem(20, 45, QSizePolicy::Fixed, QSizePolicy::Fixed);
+	pageLayout->addSpacerItem(new QSpacerItem(20, 45, QSizePolicy::Fixed, QSizePolicy::Fixed));
 
-	pageLayout->addSpacerItem(spacerTest);
+	std::vector<std::pair<std::string, int>> services = {
+		{"Twitch", ConfigUtils::Twitch},       {"YouTube", ConfigUtils::YouTube},
+		{"TikTok", ConfigUtils::TikTok},       {"Facebook", ConfigUtils::Facebook},
+		{"X (Twitter)", ConfigUtils::Twitter}, {"Kick", ConfigUtils::Kick},
+		{"Vimeo", ConfigUtils::Vimeo},         {obs_module_text("OtherService"), ConfigUtils::Unknown},
+	};
+	if (allowRecord) {
+		services.push_back({obs_module_text("Recording"), ConfigUtils::Record});
+	}
+	for (int i = 0; i < (int)services.size(); i++) {
+		selectionLayout->addWidget(selectionButton(services[i].first, services[i].second), i / 5, i % 5);
+	}
 
-	// row 1
-	auto rowOne = new QHBoxLayout;
-
-	rowOne->addWidget(selectionButton("Twitch", ConfigUtils::Twitch));
-	rowOne->addWidget(selectionButton("YouTube", ConfigUtils::YouTube));
-	rowOne->addWidget(selectionButton("TikTok", ConfigUtils::TikTok));
-	rowOne->addWidget(selectionButton("Facebook", ConfigUtils::Facebook));
-
-	selectionLayout->addLayout(rowOne);
-
-	// row 2
-	auto rowTwo = new QHBoxLayout;
-
-	rowTwo->addWidget(selectionButton("X (Twitter)", ConfigUtils::Twitter));
-	rowTwo->addWidget(selectionButton("Kick", ConfigUtils::Kick));
-	rowTwo->addWidget(selectionButton("Vimeo", ConfigUtils::Vimeo));
-	rowTwo->addWidget(selectionButton(obs_module_text("OtherService"), ConfigUtils::Unknown));
-
-	selectionLayout->addLayout(rowTwo);
-
-	//
 	pageLayout->addLayout(selectionLayout);
 	page->setLayout(pageLayout);
 
@@ -367,6 +369,7 @@ static const struct {
 	{"Vimeo", "Vimeo", nullptr},
 	{"TikTok", nullptr, nullptr},
 	{"Facebook", nullptr, "rtmps://rtmp-api.facebook.com:443/rtmp/"},
+	{"Record", nullptr, nullptr},
 };
 
 QWidget *OutputDialog::WizardInfoPage(int platform, bool edit)
@@ -374,6 +377,7 @@ QWidget *OutputDialog::WizardInfoPage(int platform, bool edit)
 	const auto &info = platformPages[platform];
 	const std::string name = info.name;
 	const bool locked = platform == ConfigUtils::Kick; // the server url of Kick is fixed
+	record = platform == ConfigUtils::Record;
 
 	auto page = new QWidget(this);
 	page->setStyleSheet("padding: 0px; margin: 0px;");
@@ -405,12 +409,35 @@ QWidget *OutputDialog::WizardInfoPage(int platform, bool edit)
 	if (serverField && info.server && (locked || !edit)) {
 		serverField->setText(info.server);
 	}
-	formLayout->addRow(generateFormLabel(name + "Server"), serverCombo ? (QWidget *)serverCombo : serverField);
+	if (record) { // a folder to pick, the recording path of OBS while left empty
+		char *path = obs_frontend_get_current_record_output_path();
+		serverField->setPlaceholderText(QString::fromUtf8(path));
+		bfree(path);
+		auto browse = generateButton(QString::fromUtf8(obs_frontend_get_locale_string("Browse")));
+		connect(browse, &QPushButton::clicked, [this, serverField] {
+			const auto dir = QFileDialog::getExistingDirectory(this, QString(), serverField->text());
+			if (!dir.isEmpty()) {
+				serverField->setText(outputServer = dir);
+			}
+		});
+		auto pathLayout = new QHBoxLayout;
+		pathLayout->addWidget(serverField, 1);
+		pathLayout->addWidget(browse);
+		formLayout->addRow(generateFormLabel(name + "Server"), pathLayout);
+	} else {
+		formLayout->addRow(generateFormLabel(name + "Server"), serverCombo ? (QWidget *)serverCombo : serverField);
+	}
 	formLayout->addWidget(generateInfoLabel(name + "ServerInfo"));
 
-	// Stream key
-	auto outputKeyField = generateOutputKeyField(confirmButton, edit);
-	formLayout->addRow(generateFormLabel(name + "StreamKey"), outputKeyField);
+	// Stream key, or the format of a recording
+	QComboBox *formatCombo = record ? new QComboBox : nullptr;
+	QLineEdit *outputKeyField = record ? nullptr : generateOutputKeyField(confirmButton, edit);
+	if (formatCombo) {
+		formatCombo->addItems({"mkv", "mp4", "mov", "flv", "ts"});
+		formatCombo->setCurrentText(outputKey);
+		connect(formatCombo, &QComboBox::currentTextChanged, [this](const QString &format) { outputKey = format; });
+	}
+	formLayout->addRow(generateFormLabel(name + "StreamKey"), formatCombo ? (QWidget *)formatCombo : outputKeyField);
 	formLayout->addWidget(generateInfoLabel(name + "StreamKeyInfo"));
 
 	auto contentLayout = new QVBoxLayout;
@@ -425,11 +452,11 @@ QWidget *OutputDialog::WizardInfoPage(int platform, bool edit)
 	// Defaults for when we're changed to
 	if (!edit) {
 		connect(stackedWidget, &QStackedWidget::currentChanged, page,
-			[this, page, outputNameField, serverCombo, serverField, outputKeyField, confirmButton] {
+			[this, page, outputNameField, serverCombo, serverField, outputKeyField, formatCombo, confirmButton] {
 				if (stackedWidget->currentWidget() == page) {
 					outputName = outputNameField->text();
 					outputServer = serverCombo ? serverCombo->currentData().toString() : serverField->text();
-					outputKey = outputKeyField->text();
+					outputKey = formatCombo ? formatCombo->currentText() : outputKeyField->text();
 					validateOutputs(confirmButton);
 				}
 			});

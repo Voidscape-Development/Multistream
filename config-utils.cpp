@@ -62,6 +62,7 @@ ConfigUtils::Platform ConfigUtils::getPlatformFromEndpoint(const QString &endpoi
 
 QIcon ConfigUtils::getPlatformIcon(Platform platform)
 {
-	static const char *names[] = {"", "kick", "youtube", "twitter", "unknown", "twitch", "vimeo", "tiktok", "facebook"};
-	return QIcon(QString(":/multistream/media/%1.png").arg(names[platform]));
+	static const char *names[] = {"",       "kick",  "youtube", "twitter",  "unknown",
+				      "twitch", "vimeo", "tiktok",  "facebook", "record"};
+	return QIcon(QString(":/multistream/media/%1.svg").arg(names[platform]));
 }

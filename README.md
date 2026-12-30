@@ -1,6 +1,6 @@
 # Multistream for OBS Studio
 
-Plugin for [OBS Studio](https://github.com/obsproject/obs-studio) to stream to multiple services at once, from the main canvas and from the [Vertical](https://github.com/Voidscape-Development/Vertical) canvas.
+Plugin for [OBS Studio](https://github.com/obsproject/obs-studio) to stream to multiple services and record to multiple files at once, from the main canvas and from the [Vertical](https://github.com/Voidscape-Development/Vertical) canvas.
 
 Forked from [obs-aitum-multistream](https://github.com/Aitum/obs-aitum-multistream) by Aitum and Exeldro, licensed under GPL-2.0.
 

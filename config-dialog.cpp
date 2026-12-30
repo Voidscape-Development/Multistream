@@ -157,7 +157,7 @@ OBSBasicSettings::OBSBasicSettings(QMainWindow *parent) : QDialog(parent)
 			&otherNames);
 		obs_data_array_release(main_outputs);
 		otherNames.removeDuplicates();
-		auto outputDialog = new OutputDialog(this, otherNames);
+		auto outputDialog = new OutputDialog(this, otherNames, true);
 
 		outputDialog->setWindowModality(Qt::WindowModal);
 		outputDialog->setModal(true);
@@ -173,10 +173,7 @@ OBSBasicSettings::OBSBasicSettings(QMainWindow *parent) : QDialog(parent)
 			}
 			auto s = obs_data_create();
 
-			// Set the info from the output dialog
-			obs_data_set_string(s, "name", outputDialog->outputName.toUtf8().constData());
-			obs_data_set_string(s, "stream_server", outputDialog->outputServer.toUtf8().constData());
-			obs_data_set_string(s, "stream_key", outputDialog->outputKey.toUtf8().constData());
+			outputDialog->apply(s);
 
 			obs_data_array_push_back(outputs, s);
 			AddServer(mainOutputsLayout, s, outputs);
@@ -237,7 +234,7 @@ OBSBasicSettings::OBSBasicSettings(QMainWindow *parent) : QDialog(parent)
 			},
 			&otherNames);
 		otherNames.removeDuplicates();
-		auto outputDialog = new OutputDialog(this, otherNames);
+		auto outputDialog = new OutputDialog(this, otherNames, false);
 
 		outputDialog->setWindowModality(Qt::WindowModal);
 		outputDialog->setModal(true);
@@ -248,9 +245,7 @@ OBSBasicSettings::OBSBasicSettings(QMainWindow *parent) : QDialog(parent)
 				return;
 			auto s = obs_data_create();
 			obs_data_set_bool(s, "enabled", true);
-			obs_data_set_string(s, "name", outputDialog->outputName.toUtf8().constData());
-			obs_data_set_string(s, "stream_server", outputDialog->outputServer.toUtf8().constData());
-			obs_data_set_string(s, "stream_key", outputDialog->outputKey.toUtf8().constData());
+			outputDialog->apply(s);
 			obs_data_array_push_back(vertical_outputs, s);
 			AddServer(verticalOutputsLayout, s, vertical_outputs);
 			obs_data_release(s);
@@ -435,9 +430,8 @@ void OBSBasicSettings::AddServer(QFormLayout *outputsLayout, obs_data_t *setting
 	auto server_title_layout = new QHBoxLayout;
 
 	auto platformIconLabel = new QLabel;
-	auto platformIcon =
-		ConfigUtils::getPlatformIconFromEndpoint(QString::fromUtf8(obs_data_get_string(settings, "stream_server")));
-	platformIconLabel->setPixmap(platformIcon.pixmap(36, 36));
+	auto platformIcon = ConfigUtils::getPlatformIcon(ConfigUtils::getPlatform(settings));
+	platformIconLabel->setPixmap(platformIcon.pixmap(24, 24));
 	server_title_layout->addWidget(platformIconLabel, 0);
 
 	const bool expanded = obs_data_get_bool(settings, "expanded");
@@ -872,9 +866,7 @@ void OBSBasicSettings::AddServer(QFormLayout *outputsLayout, obs_data_t *setting
 			&otherNames);
 		otherNames.removeDuplicates();
 		otherNames.removeOne(QString::fromUtf8(obs_data_get_string(settings, "name")));
-		auto outputDialog = new OutputDialog(this, obs_data_get_string(settings, "name"),
-						     obs_data_get_string(settings, "stream_server"),
-						     obs_data_get_string(settings, "stream_key"), otherNames);
+		auto outputDialog = new OutputDialog(this, otherNames, true, settings);
 
 		outputDialog->setWindowModality(Qt::WindowModal);
 		outputDialog->setModal(true);
@@ -885,10 +877,7 @@ void OBSBasicSettings::AddServer(QFormLayout *outputsLayout, obs_data_t *setting
 
 			if (outputs == vertical_outputs)
 				obs_data_set_bool(settings, "enabled", true);
-			// Set the info from the output dialog
-			obs_data_set_string(settings, "name", outputDialog->outputName.toUtf8().constData());
-			obs_data_set_string(settings, "stream_server", outputDialog->outputServer.toUtf8().constData());
-			obs_data_set_string(settings, "stream_key", outputDialog->outputKey.toUtf8().constData());
+			outputDialog->apply(settings);
 
 			// Reload
 			LoadSettings(main_settings);
