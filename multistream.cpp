@@ -10,10 +10,12 @@
 #include <QMainWindow>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QScrollArea>
 #include <QVBoxLayout>
 #include <util/config-file.h>
 #include <util/platform.h>
+#include <util/util.hpp>
 
 OBS_DECLARE_MODULE()
 OBS_MODULE_AUTHOR("Voidscape Development");
@@ -130,7 +132,7 @@ auto outputTitleStyle = QString("QLabel{}");                                    
 auto outputGroupStyle = QString("background-color: %1; padding: 0px;")
 				.arg(QPalette().color(QPalette::ColorRole::Mid).name(QColor::HexRgb)); // wrapper around above
 
-auto outputPlatformIconSize = 36;
+auto outputPlatformIconSize = 24;
 
 MultistreamDock::MultistreamDock(QWidget *parent) : QFrame(parent)
 {
@@ -575,9 +577,9 @@ void MultistreamDock::LoadOutput(obs_data_t *output_data, bool vertical)
 
 	auto l2 = new QHBoxLayout;
 
-	auto endpoint = QString::fromUtf8(obs_data_get_string(output_data, "stream_server"));
+	const bool record = ConfigUtils::isRecord(output_data);
 	auto platformIconLabel = new QLabel;
-	auto platformIcon = ConfigUtils::getPlatformIconFromEndpoint(endpoint);
+	auto platformIcon = ConfigUtils::getPlatformIcon(ConfigUtils::getPlatform(output_data));
 
 	platformIconLabel->setPixmap(platformIcon.pixmap(outputPlatformIconSize, outputPlatformIconSize));
 
@@ -592,10 +594,10 @@ void MultistreamDock::LoadOutput(obs_data_t *output_data, bool vertical)
 	streamButton->setChecked(false);
 	outputButtonStyle(streamButton);
 
-	connect(streamButton, &QPushButton::clicked, [this, streamButton, vertical, data = OBSData(output_data)] {
+	connect(streamButton, &QPushButton::clicked, [this, streamButton, vertical, record, data = OBSData(output_data)] {
 		const bool start = streamButton->isChecked();
 		const char *output_name = obs_data_get_string(data, "name");
-		bool ok = ConfirmStream(start);
+		bool ok = record || ConfirmStream(start);
 		if (!ok) {
 		} else if (vertical) {
 			struct calldata cd;
@@ -606,7 +608,8 @@ void MultistreamDock::LoadOutput(obs_data_t *output_data, bool vertical)
 			     !start;
 			calldata_free(&cd);
 		} else {
-			blog(LOG_INFO, "[Multistream] %s stream clicked '%s'", start ? "start" : "stop", output_name);
+			blog(LOG_INFO, "[Multistream] %s %s clicked '%s'", start ? "start" : "stop", record ? "record" : "stream",
+			     output_name);
 			ok = !start || StartOutput(data, streamButton);
 			for (auto &o : outputs) {
 				if (start || std::get<std::string>(o) != output_name) {
@@ -627,7 +630,7 @@ void MultistreamDock::LoadOutput(obs_data_t *output_data, bool vertical)
 		outputButtonStyle(streamButton);
 	});
 	//streamButton->setSizePolicy(sp2);
-	streamButton->setToolTip(QString::fromUtf8(obs_module_text("Stream")));
+	streamButton->setToolTip(QString::fromUtf8(obs_module_text(record ? "Record" : "Stream")));
 	l2->addWidget(streamButton);
 	streamLayout->addLayout(l2);
 
@@ -750,15 +753,19 @@ bool MultistreamDock::StartOutput(obs_data_t *settings, QPushButton *streamButto
 			break;
 		}
 	}
+	const bool record = ConfigUtils::isRecord(settings);
 	const bool advanced = obs_data_get_bool(settings, "advanced");
 	const char *venc_name = advanced ? obs_data_get_string(settings, "video_encoder") : "";
 	const char *aenc_name = advanced ? obs_data_get_string(settings, "audio_encoder") : "";
 	obs_encoder_t *venc = nullptr;
 	obs_encoder_t *aenc = nullptr;
 	if (!venc_name[0] || !aenc_name[0]) {
-		// share the encoders of the main stream
+		// share the encoders of the main stream, a recording those of the main recording when not streaming
 		const char *error = nullptr;
 		OBSOutputAutoRelease main_output = obs_frontend_get_streaming_output();
+		if (record && !obs_output_active(main_output)) {
+			main_output = obs_frontend_get_recording_output();
+		}
 		if (!obs_output_active(main_output)) {
 			error = "MainOutputNotActive";
 		} else {
@@ -830,52 +837,68 @@ bool MultistreamDock::StartOutput(obs_data_t *settings, QPushButton *streamButto
 	if (!aenc || !venc) {
 		return false;
 	}
-	auto server = obs_data_get_string(settings, "stream_server");
-	if (!server || !strlen(server)) {
-		server = obs_data_get_string(settings, "server");
-		if (server && strlen(server)) {
-			obs_data_set_string(settings, "stream_server", server);
-		}
-	}
-	bool whip = strstr(server, "whip") != nullptr;
-	auto s = obs_data_create();
-	obs_data_set_string(s, "server", server);
-	auto key = obs_data_get_string(settings, "stream_key");
-	if (!key || !strlen(key)) {
-		key = obs_data_get_string(settings, "key");
-		if (key && strlen(key)) {
-			obs_data_set_string(settings, "stream_key", key);
-		}
-	}
-	if (whip) {
-		obs_data_set_string(s, "bearer_token", key);
-	} else {
-		obs_data_set_string(s, "key", key);
-	}
-	//use_auth
-	//username
-	//password
-	std::string service_name = "multistream_service_";
-	service_name += name;
-	auto service = obs_service_create(whip ? "whip_custom" : "rtmp_custom", service_name.c_str(), s, nullptr);
-	obs_data_release(s);
-
-	const char *type = obs_service_get_preferred_output_type(service);
-	if (!type) {
-		type = "rtmp_output";
-		if (strncmp(server, "ftl", 3) == 0) {
-			type = "ftl_output";
-		} else if (strncmp(server, "rtmp", 4) != 0) {
-			type = "ffmpeg_mpegts_muxer";
-		}
-	}
-	std::string output_name = "multistream_output_";
-	output_name += name;
-	auto output = obs_output_create(type, output_name.c_str(), nullptr, nullptr);
-	obs_output_set_service(output, service);
-
 	config_t *config = obs_frontend_get_profile_config();
-	if (config) {
+	const std::string output_name = std::string("multistream_output_") + name;
+	obs_output_t *output;
+	if (record) {
+		// a file named as OBS names its recordings plus the name of the output, in its own folder or that of OBS
+		BPtr<char> obs_dir = obs_frontend_get_current_record_output_path();
+		const char *dir = obs_data_get_string(settings, "path");
+		const char *format = obs_data_get_string(settings, "format");
+		const char *filename = config ? config_get_string(config, "Output", "FilenameFormatting") : nullptr;
+		const auto suffix = QString::fromUtf8(name).replace(QRegularExpression("[<>:\"/\\\\|?*%]"), "_");
+		BPtr<char> file = os_generate_formatted_filename(
+			format[0] ? format : "mkv", true,
+			((filename && filename[0] ? filename : "%CCYY-%MM-%DD %hh-%mm-%ss") + (" " + suffix.toStdString())).c_str());
+		os_mkdirs(dir[0] ? dir : obs_dir.Get());
+		OBSDataAutoRelease s = obs_data_create();
+		obs_data_set_string(s, "path", (std::string(dir[0] ? dir : obs_dir.Get()) + "/" + file.Get()).c_str());
+		output = obs_output_create("ffmpeg_muxer", output_name.c_str(), s, nullptr);
+	} else {
+		auto server = obs_data_get_string(settings, "stream_server");
+		if (!server || !strlen(server)) {
+			server = obs_data_get_string(settings, "server");
+			if (server && strlen(server)) {
+				obs_data_set_string(settings, "stream_server", server);
+			}
+		}
+		bool whip = strstr(server, "whip") != nullptr;
+		auto s = obs_data_create();
+		obs_data_set_string(s, "server", server);
+		auto key = obs_data_get_string(settings, "stream_key");
+		if (!key || !strlen(key)) {
+			key = obs_data_get_string(settings, "key");
+			if (key && strlen(key)) {
+				obs_data_set_string(settings, "stream_key", key);
+			}
+		}
+		if (whip) {
+			obs_data_set_string(s, "bearer_token", key);
+		} else {
+			obs_data_set_string(s, "key", key);
+		}
+		//use_auth
+		//username
+		//password
+		std::string service_name = "multistream_service_";
+		service_name += name;
+		auto service = obs_service_create(whip ? "whip_custom" : "rtmp_custom", service_name.c_str(), s, nullptr);
+		obs_data_release(s);
+
+		const char *type = obs_service_get_preferred_output_type(service);
+		if (!type) {
+			type = "rtmp_output";
+			if (strncmp(server, "ftl", 3) == 0) {
+				type = "ftl_output";
+			} else if (strncmp(server, "rtmp", 4) != 0) {
+				type = "ffmpeg_mpegts_muxer";
+			}
+		}
+		output = obs_output_create(type, output_name.c_str(), nullptr, nullptr);
+		obs_output_set_service(output, service);
+	}
+
+	if (config && !record) {
 		obs_data_t *output_settings = obs_data_create();
 		obs_data_set_string(output_settings, "bind_ip", config_get_string(config, "Output", "BindIP"));
 		obs_data_set_string(output_settings, "ip_family", config_get_string(config, "Output", "IPFamily"));

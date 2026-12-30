@@ -2,13 +2,14 @@
   <qresource prefix="/multistream">
     <file>media/stream.svg</file>
     <file>media/streaming.svg</file>
-	<file>media/facebook.png</file>
-	<file>media/tiktok.png</file>
-	<file>media/twitch.png</file>
-	<file>media/twitter.png</file>
-	<file>media/unknown.png</file>
-	<file>media/youtube.png</file>
-	<file>media/kick.png</file>
-	<file>media/vimeo.png</file>
+    <file>media/facebook.svg</file>
+    <file>media/tiktok.svg</file>
+    <file>media/twitch.svg</file>
+    <file>media/twitter.svg</file>
+    <file>media/unknown.svg</file>
+    <file>media/youtube.svg</file>
+    <file>media/kick.svg</file>
+    <file>media/vimeo.svg</file>
+    <file>media/record.svg</file>
   </qresource>
 </RCC>

@@ -32,12 +32,15 @@ private:
 
 	QStackedWidget *stackedWidget = nullptr;
 	QStringList otherNames;
+	bool allowRecord;
+	bool record = false;
 
 public:
-	OutputDialog(QDialog *parent, QStringList otherNames);
-	OutputDialog(QDialog *parent, QString name, QString server, QString key, QStringList otherNames, bool edit = true);
+	// Adds an output, or edits the one given
+	OutputDialog(QDialog *parent, QStringList otherNames, bool allowRecord, obs_data_t *output = nullptr);
+	void apply(obs_data_t *output);
 
 	QString outputName;
-	QString outputServer;
-	QString outputKey;
+	QString outputServer; // of a recording: its folder
+	QString outputKey;    // of a recording: its format
 };
